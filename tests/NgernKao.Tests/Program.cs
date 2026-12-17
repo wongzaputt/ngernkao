@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Text;
 using NgernKao;
 
@@ -100,6 +101,90 @@ try
 finally
 {
     try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch { }
+}
+
+// ---- Printed slip ----
+{
+    var acc = new Account { Name = "ร้านตัวอย่าง", Detail = "ธนาคารตัวอย่าง 000-0-00000-0", PromptPayId = "0812345678" };
+    var at = new DateTime(2026, 12, 16, 12, 0, 0);
+    var sample = ExpressData.Sample() with { Date = new DateTime(2026, 12, 15) };
+    var rows = Slip.Build(acc, 3800m, "1S6900000", sample, at, "ขอบคุณค่ะ");
+    string All(List<SlipRow> r) => string.Join("\n", r.Select(x => x.Left + " | " + x.Right));
+    var all = All(rows);
+    foreach (var want in new[] { "เลขที่ 1S6900000 | วันที่ 15/12/2569", "1. สินค้าตัวอย่าง A (12x1ลิตร)", "12 ขวด x 100.00 | 1,200.00",
+                                 "3 ถุง x 185.00 ลด 5% | 527.25", "ส่วนลด | -27.25", "ยอดรวม 4 รายการ | 3,800.00 บาท", "3,800.00 บาท",
+                                 "อ้างอิง: 1S6900000", "16/12/2569 12:00", "ขอบคุณค่ะ" })
+        Check(all.Contains(want), "slip has " + want + "\n" + all);
+    Equal(1, rows.Count(r => r.Kind == SlipKind.Qr), "slip has one QR");
+    var qrOnly = Slip.Build(acc, 1m, "", null, at);
+    Check(!All(qrOnly).Contains("รายการ") && qrOnly.Any(r => r.Kind == SlipKind.Qr) && All(qrOnly).Contains("1.00 บาท"), "QR-only slip");
+    Equal("1,250", Money.Qty(1250m), "Qty");
+    Equal("2.5", Money.Qty(2.5m), "Qty decimal");
+}
+
+// ---- Tablet screen: JSON and the little web server ----
+{
+    var qrJson = TabletScreen.Qr("ร้าน <ตัวอย่าง>", "", 3800m, "1S6900000", "<svg></svg>", ExpressData.Sample());
+    using (var doc = System.Text.Json.JsonDocument.Parse(qrJson))
+    {
+        var r = doc.RootElement;
+        Equal("qr", r.GetProperty("kind").GetString(), "json kind");
+        Equal("3,800.00", r.GetProperty("amount").GetString(), "json amount");
+        Equal(4, r.GetProperty("items").GetArrayLength(), "json items");
+        Equal("สินค้าตัวอย่าง C (1 กก.) (ลด 5%)", r.GetProperty("items")[3].GetProperty("name").GetString(), "json item name");
+        Equal("ร้าน <ตัวอย่าง>", r.GetProperty("title").GetString(), "json title kept as text");
+    }
+    Check(!qrJson.Contains('\n'), "json is one line (one SSE data line)");
+    Check(TabletScreen.Qr("a", "", 1m, "", "", null).Contains("\"items\":null"), "json without bill");
+
+    var key = TabletServer.NewKey();
+    Check(key.Length == 10 && key.All(char.IsLetterOrDigit), "key");
+    using var server = new TabletServer(0, key, TabletScreen.Idle("ร้านตัวอย่าง"));
+    async Task<string> Get(string target)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", server.Port);
+        var st = tcp.GetStream();
+        await st.WriteAsync(Encoding.ASCII.GetBytes("GET " + target + " HTTP/1.1\r\nHost: x\r\n\r\n"));
+        using var rd = new StreamReader(st, Encoding.UTF8);
+        return await rd.ReadToEndAsync();
+    }
+    var noKey = await Get("/");
+    Check(noKey.StartsWith("HTTP/1.1 403"), "page without key refused");
+    var wrongKey = await Get("/events?k=nope");
+    Check(wrongKey.StartsWith("HTTP/1.1 403"), "events with a wrong key refused");
+    var page = await Get("/?k=" + key);
+    Check(page.StartsWith("HTTP/1.1 200") && page.Contains("EventSource") && page.Contains("ยินดีต้อนรับ"), "page with key");
+
+    // Events: the current screen first, then every Show.
+    using var tcp2 = new TcpClient();
+    await tcp2.ConnectAsync("127.0.0.1", server.Port);
+    var s2 = tcp2.GetStream();
+    await s2.WriteAsync(Encoding.ASCII.GetBytes("GET /events?k=" + key + " HTTP/1.1\r\nHost: x\r\n\r\n"));
+    var reader = new StreamReader(s2, Encoding.UTF8);
+    async Task<string> NextData()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var line = await reader.ReadLineAsync(cts.Token);
+            if (line == null) return "";
+            if (line.StartsWith("data: ")) return line[6..];
+        }
+    }
+    var firstEvent = await NextData();
+    Check(firstEvent.Contains("\"idle\"") && firstEvent.Contains("ร้านตัวอย่าง"), "first event is the current screen: " + firstEvent);
+    for (int i = 0; i < 50 && server.Clients == 0; i++) await Task.Delay(20);
+    Equal(1, server.Clients, "one tablet connected");
+    server.Show(qrJson);
+    var second = await NextData();
+    Equal(qrJson, second, "QR pushed to the tablet");
+    server.Show(TabletScreen.Thanks("ร้านตัวอย่าง"));
+    Check((await NextData()).Contains("\"thanks\""), "thank-you pushed");
+    tcp2.Dispose();
+    server.Show(TabletScreen.Idle("x")); // a closed tablet is dropped on the next send
+    for (int i = 0; i < 100 && server.Clients > 0; i++) { await Task.Delay(30); server.Show(TabletScreen.Idle("x")); }
+    Equal(0, server.Clients, "closed tablet dropped");
 }
 
 Console.WriteLine($"{passed} passed, {failed} failed");

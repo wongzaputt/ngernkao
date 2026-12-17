@@ -20,4 +20,10 @@ public static partial class Money
     }
 
     public static string Baht(decimal v) => v.ToString("#,##0.00", CultureInfo.InvariantCulture);
+
+    // A quantity without trailing zeros: 12, 2.5, 1,250.
+    public static string Qty(decimal q) => q == decimal.Truncate(q) ? q.ToString("#,0", CultureInfo.InvariantCulture) : q.ToString("#,0.####", CultureInfo.InvariantCulture);
+
+    // dd/MM/yyyy in the Buddhist year (16/12/2569), as Thai receipts print it.
+    public static string ThaiDate(DateTime d) => d.ToString("dd/MM/", CultureInfo.InvariantCulture) + (d.Year + 543).ToString(CultureInfo.InvariantCulture);
 }

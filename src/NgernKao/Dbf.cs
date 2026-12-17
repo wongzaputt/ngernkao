@@ -58,6 +58,8 @@ public sealed class Dbf : IDisposable
     {
         public bool Deleted => buf[pos] == (byte)'*';
 
+        public bool Has(string name) => dbf.fields.ContainsKey(name);
+
         public string S(string name)
         {
             var f = dbf.fields[name];

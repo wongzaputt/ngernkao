@@ -16,6 +16,10 @@
     <Compile Include="..\..\src\NgernKao\Money.cs" Link="Money.cs" />
     <Compile Include="..\..\src\NgernKao\Dbf.cs" Link="Dbf.cs" />
     <Compile Include="..\..\src\NgernKao\ExpressData.cs" Link="ExpressData.cs" />
+    <Compile Include="..\..\src\NgernKao\Account.cs" Link="Account.cs" />
+    <Compile Include="..\..\src\NgernKao\Slip.cs" Link="Slip.cs" />
+    <Compile Include="..\..\src\NgernKao\TabletServer.cs" Link="TabletServer.cs" />
+    <Compile Include="..\..\src\NgernKao\TabletPage.cs" Link="TabletPage.cs" />
   </ItemGroup>
 
 </Project>

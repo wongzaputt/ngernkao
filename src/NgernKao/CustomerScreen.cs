@@ -118,7 +118,7 @@ sealed class CustomerView : Form
         else DrawQrColumn(g, new Rectangle(0, 0, w, h), h);
     }
 
-    static void Text(Graphics g, string text, float px, bool bold, Color color, Rectangle r, TextFormatFlags align)
+    static void DrawText(Graphics g, string text, float px, bool bold, Color color, Rectangle r, TextFormatFlags align)
     {
         if (!g.IsVisible(r)) return; // outside the part being repainted
         using var f = new Font("Leelawadee UI", px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
@@ -134,7 +134,7 @@ sealed class CustomerView : Form
         void Draw(Line l)
         {
             int lh = (int)(h * l.Size * 1.45f);
-            Text(g, l.Text, h * l.Size, l.Bold, l.Color ?? Color.Black, new Rectangle(area.X, (int)y, area.Width, lh), TextFormatFlags.HorizontalCenter);
+            DrawText(g, l.Text, h * l.Size, l.Bold, l.Color ?? Color.Black, new Rectangle(area.X, (int)y, area.Width, lh), TextFormatFlags.HorizontalCenter);
             y += lh;
         }
         above.ForEach(Draw);
@@ -165,12 +165,12 @@ sealed class CustomerView : Form
         var line = new Pen(Color.Gainsboro, Math.Max(1, h / 540));
 
         int y = (int)(h * 0.06f);
-        Text(g, "รายการสินค้า " + b.Lines.Count + " รายการ · " + b.DocNo, h * 0.036f, true, Color.Black, new Rectangle(x, y, tw, (int)(h * 0.06f)), TextFormatFlags.Left);
+        DrawText(g, "รายการสินค้า " + b.Lines.Count + " รายการ · " + b.DocNo, h * 0.036f, true, Color.Black, new Rectangle(x, y, tw, (int)(h * 0.06f)), TextFormatFlags.Left);
         y += (int)(h * 0.075f);
-        Text(g, "รายการ", hs, false, gray, new Rectangle(x, y, cName, headH), TextFormatFlags.Left);
-        Text(g, "จำนวน", hs, false, gray, new Rectangle(xQty, y, cQty, headH), TextFormatFlags.Right);
-        Text(g, "ราคา/หน่วย", hs, false, gray, new Rectangle(xPrice, y, cPrice, headH), TextFormatFlags.Right);
-        Text(g, "ยอดเงิน", hs, false, gray, new Rectangle(xAmt, y, cAmt, headH), TextFormatFlags.Right);
+        DrawText(g, "รายการ", hs, false, gray, new Rectangle(x, y, cName, headH), TextFormatFlags.Left);
+        DrawText(g, "จำนวน", hs, false, gray, new Rectangle(xQty, y, cQty, headH), TextFormatFlags.Right);
+        DrawText(g, "ราคา/หน่วย", hs, false, gray, new Rectangle(xPrice, y, cPrice, headH), TextFormatFlags.Right);
+        DrawText(g, "ยอดเงิน", hs, false, gray, new Rectangle(xAmt, y, cAmt, headH), TextFormatFlags.Right);
         y += headH;
         g.DrawLine(line, x, y, x + tw, y);
 
@@ -209,10 +209,10 @@ sealed class CustomerView : Form
                 int ry = i * rowH;
                 if (i % 2 == 1) rg.FillRectangle(shade, 0, ry, tw, rowH);
                 var name = (i + 1) + ". " + l.Name + (l.Disc != "" ? " (ลด " + l.Disc + ")" : "");
-                Text(rg, name, fs, false, Color.Black, new Rectangle(nx, ry, cName, rowH), TextFormatFlags.Left);
-                Text(rg, Qty(l.Qty) + " " + l.Unit, fs, false, Color.Black, new Rectangle(nQty, ry, cQty, rowH), TextFormatFlags.Right);
-                Text(rg, Money.Baht(l.Price), fs, false, Color.Black, new Rectangle(nPrice, ry, cPrice, rowH), TextFormatFlags.Right);
-                Text(rg, Money.Baht(l.Amount), fs, false, Color.Black, new Rectangle(nAmt, ry, cAmt, rowH), TextFormatFlags.Right);
+                DrawText(rg, name, fs, false, Color.Black, new Rectangle(nx, ry, cName, rowH), TextFormatFlags.Left);
+                DrawText(rg, Money.Qty(l.Qty) + " " + l.Unit, fs, false, Color.Black, new Rectangle(nQty, ry, cQty, rowH), TextFormatFlags.Right);
+                DrawText(rg, Money.Baht(l.Price), fs, false, Color.Black, new Rectangle(nPrice, ry, cPrice, rowH), TextFormatFlags.Right);
+                DrawText(rg, Money.Baht(l.Amount), fs, false, Color.Black, new Rectangle(nAmt, ry, cAmt, rowH), TextFormatFlags.Right);
             }
         }
         var saved = g.Save();
@@ -249,12 +249,12 @@ sealed class CustomerView : Form
         y = Math.Max(y + (int)(h * 0.02f), bottom);
         foreach (var (label, value) in sums)
         {
-            Text(g, label, h * 0.028f, false, gray, new Rectangle(x, y, tw - cAmt, sumH), TextFormatFlags.Right);
-            Text(g, Money.Baht(value), h * 0.028f, false, Color.Black, new Rectangle(xAmt, y, cAmt, sumH), TextFormatFlags.Right);
+            DrawText(g, label, h * 0.028f, false, gray, new Rectangle(x, y, tw - cAmt, sumH), TextFormatFlags.Right);
+            DrawText(g, Money.Baht(value), h * 0.028f, false, Color.Black, new Rectangle(xAmt, y, cAmt, sumH), TextFormatFlags.Right);
             y += sumH;
         }
-        Text(g, "ยอดรวมทั้งสิ้น", h * 0.04f, true, Color.Black, new Rectangle(x, y, tw / 2, totalH), TextFormatFlags.Left);
-        Text(g, Money.Baht(b.Net) + " บาท", h * 0.06f, true, Ui.Teal, new Rectangle(x + tw / 3, y, tw - tw / 3, totalH), TextFormatFlags.Right);
+        DrawText(g, "ยอดรวมทั้งสิ้น", h * 0.04f, true, Color.Black, new Rectangle(x, y, tw / 2, totalH), TextFormatFlags.Left);
+        DrawText(g, Money.Baht(b.Net) + " บาท", h * 0.06f, true, Ui.Teal, new Rectangle(x + tw / 3, y, tw - tw / 3, totalH), TextFormatFlags.Right);
         line.Dispose();
     }
 
@@ -271,7 +271,6 @@ sealed class CustomerView : Form
         return 1 - (t - HoldBottom) / up;
     }
 
-    static string Qty(decimal q) => q == decimal.Truncate(q) ? q.ToString("#,0") : q.ToString("#,0.####");
 
     // What the customer sees above and below the QR. With the items beside
     // it the note and the hint go on two lines (the column is narrower).

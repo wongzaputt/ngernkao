@@ -11,8 +11,9 @@ public static class ExpressData
     public sealed record Line(string Name, decimal Qty, string Unit, decimal Price, string Disc, decimal Amount);
 
     // Amount = sum of the lines, Discount = bill discount, Vat = VAT added on
-    // top (0 when included in the prices), Net = total due.
-    public sealed record Bill(string DocNo, List<Line> Lines, decimal Amount, decimal Discount, decimal Vat, decimal Net, string Folder);
+    // top (0 when included in the prices), Net = total due. Date: the bill's
+    // date when Express has one (for the printed slip).
+    public sealed record Bill(string DocNo, List<Line> Lines, decimal Amount, decimal Discount, decimal Vat, decimal Net, string Folder, DateTime? Date = null);
 
     // Only the newest records are read: a bill on the screen is a recent one.
     const int HeaderTail = 4000, LineTail = 8000;
@@ -102,7 +103,10 @@ public static class ExpressData
         decimal added = net - aft;
         if (added != 0 && added != vat)
             return (null, "ยอดรวมของบิลในข้อมูล Express คำนวณไม่ตรง");
-        return (new Bill(docNo, lines.OrderBy(x => x.Seq).Select(x => x.L).ToList(), amount, disc, added, net, folder), "");
+        DateTime? date = null;
+        if (h.Has("DOCDAT") && DateTime.TryParseExact(h.S("DOCDAT"), "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dd))
+            date = dd;
+        return (new Bill(docNo, lines.OrderBy(x => x.Seq).Select(x => x.L).ToList(), amount, disc, added, net, folder, date), "");
     }
 
     // Unit codes to names, from ISTAB.DBF table 20.
