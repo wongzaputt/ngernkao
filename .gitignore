@@ -1,0 +1,9 @@
+bin/
+obj/
+publish/
+*.user
+.vs/
+.vscode/
+# Settings belong to each PC (%APPDATA%\NgernKao), never in the repository.
+config.json
+*.log

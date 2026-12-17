@@ -1,0 +1,146 @@
+using System.Globalization;
+using System.Text;
+using NgernKao;
+
+// Plain checks with no test packages, so they build anywhere with only the
+// .NET SDK:  dotnet run --project tests/NgernKao.Tests
+// Exit code 0 = all passed.
+int failed = 0, passed = 0;
+void Check(bool ok, string what)
+{
+    if (ok) passed++;
+    else { failed++; Console.WriteLine("FAIL: " + what); }
+}
+void Equal<T>(T want, T got, string what) => Check(Equals(want, got), $"{what}\n  want {want}\n  got  {got}");
+
+// ---- PromptPay ----
+Equal((ushort)0x29B1, PromptPay.Crc16("123456789"), "CRC-16/CCITT-FALSE check value");
+// Whole payloads, checked independently (Python binascii.crc_hqx(data, 0xFFFF)).
+foreach (var (id, amount, want) in new[]
+{
+    ("081-234-5678", 0m, "00020101021129370016A0000006770101110113006681234567853037645802TH6304823E"),
+    ("0812345678", 4.22m, "00020101021229370016A00000067701011101130066812345678530376454044.225802TH63042352"),
+    ("0-1055-12399-99-1", 1234.5m, "00020101021229370016A00000067701011102130105512399991530376454071234.505802TH63047244"),
+    ("123456789012345", 100m, "00020101021229390016A000000677010111031512345678901234553037645406100.005802TH63042028"),
+    ("0812345678", 0.004m, "00020101021129370016A0000006770101110113006681234567853037645802TH6304823E"), // rounds to 0: no amount
+})
+    Equal(want, PromptPay.Payload(id, amount), $"Payload({id}, {amount})");
+
+// The amount is always written with two decimals, whatever the culture.
+var saved = CultureInfo.CurrentCulture;
+CultureInfo.CurrentCulture = new CultureInfo("de-DE"); // decimal comma
+Check(PromptPay.Payload("0812345678", 3300m).Contains("54073300.00"), "amount uses a dot in any culture");
+CultureInfo.CurrentCulture = saved;
+
+foreach (var bad in new[] { "", "12345", "1812345678", "08123456789", "0812a45678" })
+    Check(!PromptPay.TryNormalize(bad, out _, out _, out _), $"PromptPay ID {bad} refused");
+foreach (var bad in new[] { -1m, PromptPay.MaxAmount + 0.01m })
+{
+    bool threw = false;
+    try { PromptPay.Payload("0812345678", bad); } catch (ArgumentOutOfRangeException) { threw = true; }
+    Check(threw, $"amount {bad} refused");
+}
+Equal("xxx-xxx-5678", PromptPay.Mask("081-234-5678"), "Mask phone");
+Equal("x-xxxx-xxxxx-99-1", PromptPay.Mask("0105512399991"), "Mask tax ID");
+
+// ---- Money (as Express shows it) ----
+foreach (var (text, want) in new[] { ("3,300.00", 3300m), ("3300.00", 3300m), ("0.50", 0.5m), ("1,234,567.8", 1234567.8m), (" 12 ", 12m) })
+    Check(Money.TryParse(text, out var v) && v == want, $"Money.TryParse({text})");
+foreach (var bad in new[] { "", "-5.00", "1.234", "12,34.00", "abc", "1 000.00", "๑๒๓" })
+    Check(!Money.TryParse(bad, out _), $"Money.TryParse({bad}) refused");
+Equal("3,300.00", Money.Baht(3300m), "Baht");
+
+// ---- DBF + ExpressData on a made-up company folder ----
+var dir = Path.Combine(Path.GetTempPath(), "ngernkao-test-" + Guid.NewGuid().ToString("N"), "COMPANY69");
+Directory.CreateDirectory(dir);
+try
+{
+    TestDbf.Write(Path.Combine(dir, "ARTRN.DBF"),
+        [("DOCNUM", 'C', 12), ("AMOUNT", 'N', 14), ("DISCAMT", 'N', 14), ("AFTDISC", 'N', 14), ("VATAMT", 'B', 8), ("NETAMT", 'N', 14)],
+        [
+            (false, ["1S6900122", 500m, 0m, 500m, 0m, 500m]),
+            (true, ["1S6900123", 1m, 0m, 1m, 0m, 1m]), // deleted: ignored
+            (false, ["1S6900123", 3300m, 0m, 3300m, 0m, 3300m]),
+        ]);
+    TestDbf.Write(Path.Combine(dir, "STCRD.DBF"),
+        [("DOCNUM", 'C', 12), ("SEQNUM", 'C', 3), ("STKDES", 'C', 40), ("TRNQTY", 'N', 14), ("TQUCOD", 'C', 2), ("UNITPR", 'N', 14), ("DISC", 'C', 10), ("TRNVAL", 'N', 14)],
+        [
+            (false, ["1S6900123", "2", "สินค้าทดสอบ (12x1ลิตร)", 1m, "01", 0m, "", 0m]),
+            (false, ["1S6900123", "1", "สินค้าทดสอบ (12x1ลิตร)", 12m, "01", 100m, "", 1200m]),
+            (false, ["1S6900122", "1", "อื่น", 1m, "01", 500m, "", 500m]),
+            (false, ["1S6900123", "3", "สินค้าทดสอบ2 (6x4ลิตร)", 6m, "02", 350m, "", 2100m]),
+            (true, ["1S6900123", "4", "ลบแล้ว", 1m, "02", 99m, "", 99m]),
+        ]);
+    TestDbf.Write(Path.Combine(dir, "ISTAB.DBF"),
+        [("TABTYP", 'C', 2), ("TYPCOD", 'C', 2), ("SHORTNAM", 'C', 10), ("TYPDES", 'C', 30)],
+        [(false, ["20", "01", "", "ขวด"]), (false, ["20", "02", "กล", "แกลลอน"]), (false, ["21", "01", "", "ไม่ใช่หน่วย"])]);
+
+    var (bill, why) = ExpressData.Read(dir, "1S6900123", 3300m);
+    Check(bill != null, "bill read: " + why);
+    if (bill != null)
+    {
+        Equal(3, bill.Lines.Count, "lines (deleted one skipped)");
+        Equal("สินค้าทดสอบ (12x1ลิตร)", bill.Lines[0].Name, "Thai name, in SEQNUM order");
+        Equal(12m, bill.Lines[0].Qty, "qty");
+        Equal("ขวด", bill.Lines[0].Unit, "unit name from ISTAB");
+        Equal("แกลลอน", bill.Lines[2].Unit, "unit name from ISTAB (2)");
+        Equal(3300m, bill.Net, "net");
+        Equal("COMPANY69", bill.Folder, "folder");
+    }
+    var (b2, why2) = ExpressData.Read(dir, "1S6900123", 3299m);
+    Check(b2 == null && why2.Contains("ไม่ตรงกับหน้าจอ"), "screen total must match: " + why2);
+    // The folder above the company folders works too.
+    var (b3, why3) = ExpressData.Read(Path.GetDirectoryName(dir)!, "1S6900123", 3300m);
+    Check(b3 != null, "found from the folder above: " + why3);
+    Check(ExpressData.LooksLikeData(dir) && ExpressData.LooksLikeData(Path.GetDirectoryName(dir)!), "LooksLikeData");
+    Check(!ExpressData.LooksLikeData(Path.GetTempPath() + "no-such-folder"), "LooksLikeData (missing)");
+    var (b4, why4) = ExpressData.Read(dir, "1S6900999", 1m);
+    Check(b4 == null && why4.Contains("ไม่พบบิล"), "missing bill: " + why4);
+}
+finally
+{
+    try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch { }
+}
+
+Console.WriteLine($"{passed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;
+
+// Writes a small dBASE III table: C (text, code page 874), N (number) and B (double) fields.
+static class TestDbf
+{
+    public static void Write(string path, (string Name, char Type, int Len)[] fields, (bool Deleted, object[] Values)[] rows)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var thai = Encoding.GetEncoding(874);
+        int recLen = 1 + fields.Sum(f => f.Len), headerLen = 32 + 32 * fields.Length + 1;
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write((byte)0x03); w.Write((byte)126); w.Write((byte)12); w.Write((byte)18);
+        w.Write(rows.Length); w.Write((ushort)headerLen); w.Write((ushort)recLen);
+        w.Write(new byte[20]);
+        foreach (var f in fields)
+        {
+            var name = new byte[11];
+            Encoding.ASCII.GetBytes(f.Name).CopyTo(name, 0);
+            w.Write(name); w.Write((byte)f.Type); w.Write(new byte[4]); w.Write((byte)f.Len); w.Write((byte)(f.Type == 'N' ? 4 : 0)); w.Write(new byte[14]);
+        }
+        w.Write((byte)0x0D);
+        foreach (var (deleted, values) in rows)
+        {
+            w.Write((byte)(deleted ? '*' : ' '));
+            for (int i = 0; i < fields.Length; i++)
+            {
+                var f = fields[i];
+                byte[] b = f.Type switch
+                {
+                    'B' => BitConverter.GetBytes((double)(decimal)values[i]),
+                    'N' => Encoding.ASCII.GetBytes(((decimal)values[i]).ToString("0.0000", CultureInfo.InvariantCulture).PadLeft(f.Len)),
+                    _ => thai.GetBytes(((string)values[i]).PadRight(f.Len)),
+                };
+                var cell = new byte[f.Len];
+                Array.Copy(b, cell, Math.Min(b.Length, f.Len));
+                w.Write(cell);
+            }
+        }
+        w.Write((byte)0x1A);
+    }
+}

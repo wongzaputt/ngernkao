@@ -1,0 +1,60 @@
+name: build
+
+# Every push and pull request: run the checks and build the exe.
+# A tag such as v0.1.0: also publish NgernKao-0.1.0-win-x64.exe as a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Checks
+        run: dotnet run --project tests/NgernKao.Tests -c Release
+
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = '0.0.0-dev'
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publish win-x64
+        run: dotnet publish src/NgernKao -c Release -o publish -p:Version=${{ steps.v.outputs.version }}
+
+      - name: Name and checksum
+        shell: pwsh
+        run: |
+          $name = "NgernKao-${{ steps.v.outputs.version }}-win-x64.exe"
+          Move-Item publish/NgernKao.exe "publish/$name"
+          $hash = (Get-FileHash "publish/$name" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Out-File -Encoding ascii "publish/$name.sha256"
+          Get-ChildItem publish
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NgernKao-${{ steps.v.outputs.version }}-win-x64
+          path: publish/NgernKao-*
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            publish/NgernKao-*.exe
+            publish/NgernKao-*.sha256
+          generate_release_notes: true

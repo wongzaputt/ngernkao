@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/NgernKao/NgernKao.csproj" />
+  <Project Path="tests/NgernKao.Tests/NgernKao.Tests.csproj" />
+</Solution>
