@@ -380,7 +380,7 @@ sealed class AccountForm : Form
         {
             if (DialogResult != DialogResult.OK) return;
             if (name.Text.Trim() == "") { error.Text = "✗ ใส่ชื่อที่แสดง"; e.Cancel = true; return; }
-            if (!PromptPay.TryNormalize(id.Text, out var digits, out _, out var why)) { error.Text = "✗ " + why; e.Cancel = true; return; }
+            if (!PromptPay.TryNormalize(id.Text, out var digits, out PromptPayKind _, out var why)) { error.Text = "✗ " + why; e.Cancel = true; return; }
             Result = new Account { Name = name.Text.Trim(), Detail = detail.Text.Trim(), PromptPayId = digits };
         };
     }
