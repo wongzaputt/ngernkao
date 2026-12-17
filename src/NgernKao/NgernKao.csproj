@@ -11,7 +11,7 @@
     <AssemblyName>NgernKao</AssemblyName>
     <RootNamespace>NgernKao</RootNamespace>
     <!-- The release workflow sets it from the tag (v0.1.0 -> 0.1.0). -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>NgernKao (เงินเข้า)</Product>
     <Description>Thai PromptPay QR from the total on the Express Accounting sales screen</Description>
     <Copyright>MIT License</Copyright>

@@ -27,7 +27,7 @@ static class TabletPage
 html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff;color:#111;
   font-family:"Sukhumvit Set","Thonburi","Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif;-webkit-user-select:none;user-select:none}
 .screen{position:absolute;left:0;top:0;right:0;bottom:0}
-.hidden{display:none}
+.hidden{display:none !important}
 .center{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-flex-direction:column;flex-direction:column;
   -webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;-webkit-box-align:center;-webkit-align-items:center;align-items:center;text-align:center}
 #idle .shop{font-size:6vh;font-weight:bold;color:#155e75;padding:0 4vw}
@@ -44,9 +44,9 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff;color:#
 .cols,.row{display:table;width:100%;table-layout:fixed}
 .cols div,.row div{display:table-cell;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 .4vw}
 .cols{color:#666;font-size:2.3vh;border-bottom:1px solid #ddd;padding-bottom:.6vh}
-.c1{width:50%}.c2,.c3,.c4{width:16.6%;text-align:right}
+.c1{width:43%}.c2{width:17%;text-align:right}.c3{width:18%;text-align:right}.c4{width:22%;text-align:right}
 .box{position:absolute;left:3vw;right:3vw;overflow:hidden}
-.row{font-size:3vh;line-height:5vh}
+.row{font-size:2.8vh;line-height:4.8vh}
 .row.odd{background:#f4f7f9}
 .sums{position:absolute;left:3vw;right:3vw;bottom:3vh}
 .sum{display:table;width:100%;font-size:2.8vh;color:#555}
@@ -76,7 +76,7 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff;color:#
 <div id="qr" class="screen hidden">
   <div class="left">
     <div class="head" id="head"></div>
-    <div class="cols"><div class="c1">รายการ</div><div class="c2">จำนวน</div><div class="c3">ราคา/หน่วย</div><div class="c4">ยอดเงิน</div></div>
+    <div class="cols"><div class="c1">รายการ</div><div class="c2">จำนวน</div><div class="c3">ราคา</div><div class="c4">ยอดเงิน</div></div>
     <div class="box" id="box"><div id="rows"></div></div>
     <div class="sums" id="sums"></div>
   </div>
@@ -131,7 +131,7 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff;color:#
   function startScroll() {
     if (scrollTimer) { clearInterval(scrollTimer); scrollTimer = null; }
     var box = $("box"), rows = $("rows"), head = $("head"), sums = $("sums");
-    var top = head.offsetTop + head.offsetHeight + $("qr").getElementsByClassName("cols")[0].offsetHeight + window.innerHeight * 0.06;
+    var top = head.offsetTop + head.offsetHeight + $("qr").getElementsByClassName("cols")[0].offsetHeight + window.innerHeight * 0.01;
     var bottom = sums.offsetHeight + window.innerHeight * 0.05;
     box.style.top = top + "px"; box.style.bottom = bottom + "px";
     rows.style.marginTop = "0px";
