@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace NgernKao;
+
+// An append-only log, one JSON line per entry. Each line holds its number
+// and the SHA-256 of the line before it, so a line taken out or changed
+// shows when the log is read. With a public key each entry is sealed
+// (AES-256-GCM, the AES key wrapped with RSA-OAEP): the program writes
+// without the PIN, only the PIN's private key reads. Several programs may
+// append at once: each append locks the file, reads its last line, writes.
+public sealed class ChainLog(string path, RSA? sealWith = null)
+{
+    public string Path { get; } = path;
+
+    public sealed record Entry(long Seq, JsonNode? Data);
+    public sealed record ReadResult(List<Entry> Entries, List<string> Problems, int Sealed);
+
+    static readonly string Zero = new('0', 64);
+    static readonly object writeGate = new(); // writers in this program; the file lock for other programs
+
+    public void Append(object entry)
+    {
+        var data = JsonSerializer.SerializeToNode(entry) ?? new JsonObject();
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
+        lock (writeGate)
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var fs = new FileStream(Path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                var last = LastLine(fs);
+                long seq = 1;
+                string prev = Zero;
+                if (last != null)
+                {
+                    var n = JsonNode.Parse(last)!;
+                    seq = n["seq"]!.GetValue<long>() + 1;
+                    prev = Hash(last);
+                }
+                var line = new JsonObject { ["seq"] = seq, ["prev"] = prev };
+                if (sealWith != null)
+                {
+                    var plain = Encoding.UTF8.GetBytes(data.ToJsonString());
+                    var key = RandomNumberGenerator.GetBytes(32);
+                    var nonce = RandomNumberGenerator.GetBytes(12);
+                    var ct = new byte[plain.Length];
+                    var tag = new byte[16];
+                    using (var gcm = new AesGcm(key, 16)) gcm.Encrypt(nonce, plain, ct, tag, Encoding.ASCII.GetBytes(seq + ":" + prev));
+                    line["k"] = Convert.ToBase64String(sealWith.Encrypt(key, RSAEncryptionPadding.OaepSHA256));
+                    line["n"] = Convert.ToBase64String(nonce);
+                    line["c"] = Convert.ToBase64String([.. ct, .. tag]);
+                    CryptographicOperations.ZeroMemory(key);
+                }
+                else line["d"] = data;
+                var bytes = Encoding.UTF8.GetBytes(line.ToJsonString() + "\n");
+                fs.Seek(0, SeekOrigin.End);
+                fs.Write(bytes);
+                fs.Flush(true);
+                return;
+            }
+            catch (IOException) when (attempt < 40) { Thread.Sleep(50); } // another program is writing
+        }
+    }
+
+    // The last complete line, or null for an empty file.
+    static string? LastLine(FileStream fs)
+    {
+        if (fs.Length == 0) return null;
+        long end = fs.Length;
+        int chunk = (int)Math.Min(end, 256 * 1024);
+        var buf = new byte[chunk];
+        fs.Seek(end - chunk, SeekOrigin.Begin);
+        fs.ReadExactly(buf);
+        var text = Encoding.UTF8.GetString(buf).TrimEnd('\n', '\r');
+        int nl = text.LastIndexOf('\n');
+        var line = nl >= 0 ? text[(nl + 1)..] : text;
+        return line.Trim() == "" ? null : line;
+    }
+
+    static string Hash(string line) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(line))).ToLowerInvariant();
+
+    // Every entry, opened with the private key when the log is sealed (null:
+    // the entries stay closed but the chain is still checked).
+    public static ReadResult Read(string path, RSA? privateKey = null)
+    {
+        var entries = new List<Entry>();
+        var problems = new List<string>();
+        int closed = 0;
+        if (!File.Exists(path)) return new(entries, problems, 0);
+        string[] lines = [];
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var r = new StreamReader(fs, Encoding.UTF8);
+                lines = r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                break;
+            }
+            catch (IOException) when (attempt < 40) { Thread.Sleep(50); } // being written
+        }
+        long expect = 1;
+        string prev = Zero;
+        foreach (var raw in lines)
+        {
+            var line = raw.TrimEnd('\r');
+            JsonNode? n;
+            try { n = JsonNode.Parse(line); } catch { problems.Add("บรรทัดที่อ่านไม่ได้หลังลำดับที่ " + (expect - 1)); continue; }
+            long seq = n?["seq"]?.GetValue<long>() ?? -1;
+            var p = n?["prev"]?.GetValue<string>() ?? "";
+            if (seq != expect) problems.Add(seq > expect ? $"ลำดับที่ {expect}–{seq - 1} หายไป" : $"ลำดับที่ {seq} ซ้ำหรือผิดลำดับ");
+            else if (p != prev) problems.Add($"ลำดับที่ {seq} ไม่ต่อกับรายการก่อนหน้า (มีการแก้ไข)");
+            prev = Hash(line);
+            expect = seq + 1;
+            if (n?["d"] is JsonNode d) { entries.Add(new(seq, d.DeepClone())); continue; }
+            if (privateKey == null) { closed++; entries.Add(new(seq, null)); continue; }
+            try
+            {
+                var key = privateKey.Decrypt(Convert.FromBase64String(n!["k"]!.GetValue<string>()), RSAEncryptionPadding.OaepSHA256);
+                var nonce = Convert.FromBase64String(n["n"]!.GetValue<string>());
+                var c = Convert.FromBase64String(n["c"]!.GetValue<string>());
+                var plain = new byte[c.Length - 16];
+                using (var gcm = new AesGcm(key, 16)) gcm.Decrypt(nonce, c.AsSpan(0, plain.Length), c.AsSpan(plain.Length), plain, Encoding.ASCII.GetBytes(seq + ":" + p));
+                entries.Add(new(seq, JsonNode.Parse(plain)));
+            }
+            catch
+            {
+                problems.Add($"ลำดับที่ {seq} เปิดอ่านไม่ได้ (ถูกแก้ไข หรือใช้กุญแจอื่น)");
+                entries.Add(new(seq, null));
+            }
+        }
+        return new(entries, problems, closed);
+    }
+}

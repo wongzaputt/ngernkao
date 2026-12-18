@@ -4,7 +4,7 @@ namespace NgernKao;
 // let/const, no template strings) so old iPads and Android tablets run it.
 // Text from the bill goes in with textContent, never as HTML; only the QR
 // (an SVG drawn by the cashier PC) is inserted as markup.
-static class TabletPage
+public static class TabletPage
 {
     public const string Forbidden = """
 <!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>เงินเข้า</title>
@@ -202,7 +202,7 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff;color:#
   var es = null, lastSeen = 0;
   function connect() {
     if (es) try { es.close(); } catch (e) {}
-    es = new EventSource("/events?k=" + key);
+    es = new EventSource("events?k=" + key);
     es.onopen = function () { $("dot").className = ""; $("msg").textContent = ""; lastSeen = new Date().getTime(); };
     es.onmessage = function (e) { lastSeen = new Date().getTime(); try { render(JSON.parse(e.data)); } catch (x) {} };
     es.addEventListener("ping", function () { lastSeen = new Date().getTime(); $("dot").className = ""; });

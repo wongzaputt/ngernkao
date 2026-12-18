@@ -187,6 +187,67 @@ finally
     Equal(0, server.Clients, "closed tablet dropped");
 }
 
+// ---- PIN lock, signed accounts, fingerprint ----
+PinLock.Iterations = 2000; // fast checks; the program keeps its slow default
+{
+    var (lockData, code, key) = PinLock.Create("123456");
+    Check(PinLock.Unlock(lockData, "123456") != null, "PIN opens the key");
+    Check(PinLock.Unlock(lockData, "654321") == null, "wrong PIN does not");
+    Check(PinLock.Unlock(lockData, "12345") == null && !PinLock.ValidPin("12a456") && !PinLock.ValidPin("1234567"), "PIN is 6 digits");
+    Check(PinLock.UnlockWithRecovery(lockData, code.ToLowerInvariant().Replace("-", " ")) != null, "recovery code opens the key (any case, spaces)");
+    Check(PinLock.UnlockWithRecovery(lockData, "AAAAA-AAAAA-AAAAA-AAAAA") == null, "wrong recovery code does not");
+    var moved = PinLock.ChangePin(lockData, key, "000111");
+    Check(PinLock.Unlock(moved, "000111") != null && PinLock.Unlock(moved, "123456") == null, "PIN changed");
+    Check(PinLock.UnlockWithRecovery(moved, code) != null && moved.PublicKey == lockData.PublicKey, "same key and recovery code after a PIN change");
+
+    var accounts = new List<Account> { new() { Name = "ร้านตัวอย่าง", PromptPayId = "0812345678" } };
+    var signed = SignedAccounts.Make(accounts, key);
+    Check(signed.IsValid(lockData), "signed accounts check");
+    var json = System.Text.Json.JsonSerializer.Serialize(signed);
+    var tampered = System.Text.Json.JsonSerializer.Deserialize<SignedAccounts>(json.Replace("0812345678", "0899999999"))!;
+    Check(!tampered.IsValid(lockData), "an account changed without the PIN is refused");
+    var (other, _, otherKey) = PinLock.Create("999999");
+    Check(!SignedAccounts.Make(accounts, otherKey).IsValid(lockData), "signed with another PIN's key is refused");
+    var fp = SignedAccounts.Fingerprint(lockData, accounts);
+    Check(fp.Length == 4 && fp == SignedAccounts.Fingerprint(lockData, accounts), "fingerprint stable");
+    Check(fp != SignedAccounts.Fingerprint(other, accounts) || fp != SignedAccounts.Fingerprint(lockData, tampered.Accounts), "fingerprint changes with key or accounts");
+
+    // ---- sealed, chained log ----
+    var logDir = Path.Combine(Path.GetTempPath(), "ngk-log-" + Guid.NewGuid().ToString("N"));
+    var logPath = Path.Combine(logDir, "qr.jsonl");
+    using var pub = PinLock.Public(lockData);
+    var log = new ChainLog(logPath, pub);
+    for (int i = 1; i <= 5; i++) log.Append(new { type = "qr", doc = "1S69000" + i, amount = 100m * i });
+    var closed = ChainLog.Read(logPath);
+    Check(closed.Entries.Count == 5 && closed.Sealed == 5 && closed.Problems.Count == 0, "sealed log: chain checked without the PIN");
+    Check(!File.ReadAllText(logPath).Contains("1S690001"), "sealed log: bill numbers not readable in the file");
+    var open = ChainLog.Read(logPath, key);
+    Check(open.Problems.Count == 0 && open.Entries[2].Data!["doc"]!.GetValue<string>() == "1S690003", "sealed log opened with the key");
+    var lines = File.ReadAllLines(logPath).ToList();
+    lines.RemoveAt(2);
+    File.WriteAllLines(logPath, lines);
+    var cut = ChainLog.Read(logPath, key);
+    Check(cut.Problems.Any(p => p.Contains("หายไป")), "a line taken out shows: " + string.Join(" / ", cut.Problems));
+    lines = File.ReadAllLines(logPath).ToList();
+    var forged = new ChainLog(Path.Combine(logDir, "other.jsonl"), pub);
+    forged.Append(new { type = "qr", doc = "FAKE", amount = 1m });
+    lines[1] = File.ReadAllLines(Path.Combine(logDir, "other.jsonl"))[0];
+    File.WriteAllLines(logPath, lines);
+    var changed = ChainLog.Read(logPath, key);
+    Check(changed.Problems.Count > 0, "a line replaced shows: " + string.Join(" / ", changed.Problems));
+    var plainLog = new ChainLog(Path.Combine(logDir, "plain.jsonl"));
+    plainLog.Append(new { a = 1 }); plainLog.Append(new { a = 2 });
+    var plain = ChainLog.Read(plainLog.Path);
+    Check(plain.Entries.Count == 2 && plain.Problems.Count == 0 && plain.Entries[1].Data!["a"]!.GetValue<int>() == 2, "plain chained log");
+    // Two writers at once keep one unbroken chain.
+    var par = Path.Combine(logDir, "par.jsonl");
+    Parallel.For(0, 40, i => new ChainLog(par).Append(new { i }));
+    var pr = ChainLog.Read(par);
+    Check(pr.Entries.Count == 40 && pr.Problems.Count == 0, "parallel appends: " + pr.Entries.Count + " " + string.Join(" / ", pr.Problems));
+    try { Directory.Delete(logDir, true); } catch { }
+}
+
+await ServerTests.Run(Check);
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What runs anywhere: PromptPay, money, Express DBF, slips, the tablet
+       page, the PIN lock and the log. No packages, no Windows. -->
+  <PropertyGroup>
+    <TargetFramework>$(NgkTfm)</TargetFramework>
+    <RootNamespace>NgernKao</RootNamespace>
+    <Version>$(NgkVersion)</Version>
+  </PropertyGroup>
+
+</Project>

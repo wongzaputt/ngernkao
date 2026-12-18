@@ -97,7 +97,7 @@ public sealed class TabletServer : IDisposable
     }
 
     // The links a tablet on the same network can open, one per IPv4 address of this PC.
-    public static List<string> Links(int port, string key)
+    public static List<string> Links(int port, string key, string path = "/")
     {
         var list = new List<string>();
         try
@@ -107,7 +107,7 @@ public sealed class TabletServer : IDisposable
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                 foreach (var a in ni.GetIPProperties().UnicastAddresses)
                     if (a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address) && !a.Address.ToString().StartsWith("169.254."))
-                        list.Add($"http://{a.Address}:{port}/?k={key}");
+                        list.Add($"http://{a.Address}:{port}{path}?k={key}");
             }
         }
         catch { }

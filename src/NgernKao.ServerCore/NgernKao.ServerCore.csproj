@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NgernKaoServer's web part: the owner's pages, the cashier PCs' API and
+       the tablets. No Windows here, so it is tested on any machine. -->
+  <PropertyGroup>
+    <TargetFramework>$(NgkTfm)</TargetFramework>
+    <RootNamespace>NgernKao.Server</RootNamespace>
+    <Version>$(NgkVersion)</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\NgernKao.Core\NgernKao.Core.csproj" />
+  </ItemGroup>
+
+</Project>
