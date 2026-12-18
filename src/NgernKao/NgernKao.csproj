@@ -1,17 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- NgernKao (เงินเข้า): tray program on the cashier PC. See README.md. -->
+  <!-- NgernKao (เงินเข้า), for a shop with one PC: tray program on the cashier
+       PC, accounts locked with the owner's PIN. See README.md. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <Nullable>enable</Nullable>
+    <TargetFramework>$(NgkTfm)-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
-    <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>NgernKao</AssemblyName>
     <RootNamespace>NgernKao</RootNamespace>
-    <!-- The release workflow sets it from the tag (v0.1.0 -> 0.1.0). -->
-    <Version>0.2.0</Version>
+    <Version>$(NgkVersion)</Version>
     <Product>NgernKao (เงินเข้า)</Product>
     <Description>Thai PromptPay QR from the total on the Express Accounting sales screen</Description>
     <Copyright>MIT License</Copyright>
@@ -23,12 +21,11 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
-    <!-- Builds on Linux/macOS too (the program itself runs on Windows only). -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="QRCoder" Version="1.9.0" />
+    <ProjectReference Include="..\NgernKao.Desktop\NgernKao.Desktop.csproj" />
   </ItemGroup>
 
 </Project>

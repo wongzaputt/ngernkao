@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NgernKaoServer: on the owner's PC. Keeps the receiving accounts, pairs
+       the cashier PCs and their tablets, makes every QR and keeps the log.
+       The owner's pages open only on this PC (http://localhost:8766). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(NgkTfm)-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>NgernKaoServer</AssemblyName>
+    <RootNamespace>NgernKao.Server</RootNamespace>
+    <Version>$(NgkVersion)</Version>
+    <Product>NgernKaoServer (เงินเข้า เครื่องเจ้าของ)</Product>
+    <Copyright>MIT License</Copyright>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\NgernKao.ServerCore\NgernKao.ServerCore.csproj" />
+    <ProjectReference Include="..\NgernKao.Desktop\NgernKao.Desktop.csproj" />
+  </ItemGroup>
+
+</Project>

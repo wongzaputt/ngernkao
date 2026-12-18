@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Windows parts NgernKao and NgernKaoClient share: reading Express's
+       screen, the confirm and QR windows, the extra screen, the printer and
+       the settings tabs. -->
+  <PropertyGroup>
+    <TargetFramework>$(NgkTfm)-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>NgernKao</RootNamespace>
+    <Version>$(NgkVersion)</Version>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+    <ProjectReference Include="..\NgernKao.Core\NgernKao.Core.csproj" />
+  </ItemGroup>
+
+</Project>

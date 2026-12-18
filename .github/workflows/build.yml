@@ -4,7 +4,7 @@ name: build
 # A release (NgernKao-x.y.z-win-x64.exe on the Releases page, tag vx.y.z):
 #  - push a tag vx.y.z, or
 #  - push to main a commit whose message holds [release]: the version is
-#    <Version> in src/NgernKao/NgernKao.csproj and the tag is made here.
+#    <NgkVersion> in Directory.Build.props and the tag is made here.
 on:
   push:
     branches: ['**']
@@ -39,7 +39,7 @@ jobs:
           $msg = "$env:MSG"
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1); $release = 'true' }
           elseif ($env:GITHUB_REF -eq 'refs/heads/main' -and $msg -like '*`[release`]*') {
-            $v = ([xml](Get-Content src/NgernKao/NgernKao.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.NgkVersion | Where-Object { $_ } | Select-Object -First 1
             $release = 'true'
           }
           "version=$v" >> $env:GITHUB_OUTPUT
@@ -47,21 +47,29 @@ jobs:
           "Version $v, release $release" 
 
       - name: Publish win-x64
-        run: dotnet publish src/NgernKao -c Release -o publish -p:Version=${{ steps.v.outputs.version }}
+        shell: pwsh
+        run: |
+          foreach ($p in 'NgernKao', 'NgernKaoClient', 'NgernKaoServer') {
+            dotnet publish "src/$p" -c Release -o "out/$p" -p:NgkVersion=${{ steps.v.outputs.version }}
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Name and checksum
         shell: pwsh
         run: |
-          $name = "NgernKao-${{ steps.v.outputs.version }}-win-x64.exe"
-          Move-Item publish/NgernKao.exe "publish/$name"
-          $hash = (Get-FileHash "publish/$name" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name" | Out-File -Encoding ascii "publish/$name.sha256"
+          New-Item -ItemType Directory -Force publish | Out-Null
+          foreach ($p in 'NgernKao', 'NgernKaoClient', 'NgernKaoServer') {
+            $name = "$p-${{ steps.v.outputs.version }}-win-x64.exe"
+            Move-Item "out/$p/$p.exe" "publish/$name"
+            $hash = (Get-FileHash "publish/$name" -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name" | Out-File -Encoding ascii "publish/$name.sha256"
+          }
           Get-ChildItem publish
 
       - uses: actions/upload-artifact@v4
         with:
           name: NgernKao-${{ steps.v.outputs.version }}-win-x64
-          path: publish/NgernKao-*
+          path: publish/*
 
       - name: Release
         if: steps.v.outputs.release == 'true'
@@ -71,6 +79,6 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: NgernKao ${{ steps.v.outputs.version }}
           files: |
-            publish/NgernKao-*.exe
-            publish/NgernKao-*.sha256
+            publish/*.exe
+            publish/*.sha256
           generate_release_notes: true

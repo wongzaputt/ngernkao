@@ -11,7 +11,7 @@ public sealed record SlipRow(SlipKind Kind, string Left = "", string Right = "",
 // drawing is SlipPrinter's, so this part is checked without a printer.
 public static class Slip
 {
-    public static List<SlipRow> Build(Account account, decimal amount, string note, ExpressData.Bill? bill, DateTime now, string footer = "")
+    public static List<SlipRow> Build(Account account, decimal amount, string note, ExpressData.Bill? bill, DateTime now, string footer = "", string fingerprint = "")
     {
         var rows = new List<SlipRow>();
         if (bill != null)
@@ -42,6 +42,7 @@ public static class Slip
         if (note != "") rows.Add(new(SlipKind.Text, "อ้างอิง: " + note, Center: true));
         rows.Add(new(SlipKind.Text, Money.ThaiDate(now) + " " + now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), Size: 8, Center: true));
         rows.Add(new(SlipKind.Text, "กรุณาตรวจสอบชื่อบัญชีก่อนยืนยันการโอน", Size: 8, Center: true));
+        if (fingerprint != "") rows.Add(new(SlipKind.Text, "รหัสชุดบัญชี " + fingerprint, Size: 8, Center: true));
         if (footer.Trim() != "") rows.Add(new(SlipKind.Text, footer.Trim(), Size: 8, Center: true));
         return rows;
     }

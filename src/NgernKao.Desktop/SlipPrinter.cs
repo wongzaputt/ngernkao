@@ -7,7 +7,7 @@ namespace NgernKao;
 // only (thermal printers print grey badly), Tahoma for Thai. The paper is
 // asked for exactly as long as the slip; a driver that ignores that gets
 // the slip over several pages instead of cut off.
-static class SlipPrinter
+public static class SlipPrinter
 {
     const string FontName = "Tahoma";
 

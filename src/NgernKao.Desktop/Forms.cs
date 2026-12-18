@@ -5,14 +5,14 @@ namespace NgernKao;
 // Step 1: the amount read from Express, large, for the cashier to check, and
 // the account to receive it (the default account chosen first).
 // Enter = make the QR, Esc = cancel, 1–9 = pick an account.
-sealed class ConfirmForm : Form
+public sealed class ConfirmForm : Form
 {
     readonly List<RadioButton> radios = [];
     readonly List<Account> accounts;
 
     public Account Selected => accounts[Math.Max(0, radios.FindIndex(r => r.Checked))];
 
-    public ConfirmForm(ExpressRead read, List<Account> accounts, int defaultAccount)
+    public ConfirmForm(ExpressRead read, List<Account> accounts, int defaultAccount, string warning = "", string fingerprint = "")
     {
         this.accounts = accounts;
         Text = AppInfo.Title + " — ยืนยันยอด";
@@ -26,12 +26,12 @@ sealed class ConfirmForm : Form
 
         var head = new Label { Text = read.Describe, Font = F(14, read.Kind == "bill" ? FontStyle.Bold : FontStyle.Regular), AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), S(8), w - S(40), S(56)) };
         var amt = new Label { Text = Money.Baht(read.Amount) + " บาท", Font = F(44, FontStyle.Bold), ForeColor = Teal, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, S(64), w, S(100)) };
-        var pick = new Label { Text = "รับโอนเข้าบัญชี (คลิกเลือก หรือกดเลข 1–" + Math.Min(9, accounts.Count) + ")", Font = F(13, FontStyle.Bold), AutoSize = false, Bounds = new Rectangle(S(40), S(172), w - S(80), S(30)) };
+        var pick = new Label { Text = "รับโอนเข้าบัญชี (คลิกเลือก หรือกดเลข 1–" + Math.Min(9, accounts.Count) + ")" + (fingerprint != "" ? " · รหัสชุดบัญชี " + fingerprint : ""), Font = F(13, FontStyle.Bold), AutoSize = false, Bounds = new Rectangle(S(40), S(172), w - S(80), S(30)) };
         Controls.AddRange([head, amt, pick]);
 
         // On a short screen (1366×768) many accounts scroll inside the box
         // instead of pushing the buttons off the screen.
-        int fixedH = S(206 + 16 + (read.Kind == "bill" ? 30 : 0) + 46 + 56 + 24);
+        int fixedH = S(206 + 16 + (read.Kind == "bill" ? 30 : 0) + (warning != "" ? 30 : 0) + 46 + 56 + 24);
         int room = WorkArea.Height - S(16) - SizeFromClientSize(Size.Empty).Height - fixedH;
         int full = rowH * accounts.Count + S(8);
         var box = new Panel { Bounds = new Rectangle(S(40), S(206), w - S(80), Math.Min(full, Math.Max(rowH * 2 + S(8), room))), BorderStyle = BorderStyle.FixedSingle };
@@ -42,7 +42,7 @@ sealed class ConfirmForm : Form
             var a = accounts[i];
             var r = new RadioButton
             {
-                Text = (i < 9 ? (i + 1) + ". " : "") + a.Name + "\nพร้อมเพย์ " + PromptPay.Mask(a.PromptPayId) + (a.Detail != "" ? " · " + a.Detail : ""),
+                Text = (i < 9 ? (i + 1) + ". " : "") + a.Name + "\nพร้อมเพย์ " + a.Masked + (a.Detail != "" ? " · " + a.Detail : ""),
                 Font = F(12),
                 AutoSize = false,
                 Bounds = new Rectangle(S(10), S(4) + i * rowH, box.Width - S(24) - (box.AutoScroll ? SystemInformation.VerticalScrollBarWidth : 0), rowH - S(4)),
@@ -62,6 +62,11 @@ sealed class ConfirmForm : Form
         {
             var note = new Label { Text = "ยอดตามหน้าจอ Express — ถ้ารับชำระหลังวางบิล ให้กด F8 แล้ว ESC ให้ยอดค้างอัปเดตก่อน", Font = F(11), ForeColor = Color.FromArgb(180, 83, 9), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), y, w - S(40), S(26)) };
             Controls.Add(note);
+            y += S(30);
+        }
+        if (warning != "")
+        {
+            Controls.Add(new Label { Text = "⚠ " + warning, Font = F(11, FontStyle.Bold), ForeColor = Color.FromArgb(180, 83, 9), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), y, w - S(40), S(26)) });
             y += S(30);
         }
         var ask = new Label { Text = "ยอดและบัญชีถูกต้อง? กด Enter เพื่อสร้าง QR · Esc = ยกเลิก", Font = F(13, FontStyle.Bold), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, y, w, S(34)) };
@@ -96,11 +101,12 @@ sealed class ConfirmForm : Form
 // customer screen (จอเสริม) the QR also goes full screen there; closing this
 // window closes it too. With a slip printer: พิมพ์รายการ+QR (W) and พิมพ์ QR (P),
 // never automatically; the window closes after printing. Esc closes.
-sealed class QrForm : Form
+public sealed class QrForm : Form
 {
     readonly Label status;
     readonly Button? printBtn, billBtn;
-    readonly string payload, note, printer, footer;
+    readonly string? payload;
+    readonly string note, printer, footer, fingerprint;
     readonly Account account;
     readonly decimal amount;
     readonly int paper;
@@ -109,10 +115,15 @@ sealed class QrForm : Form
     // bill: the items for the customer screen (null = QR only); itemsWhy: why
     // they are not shown. printBill: the items for พิมพ์รายการ+QR; printWhy:
     // why there are none. cfg: the printer (null = no print buttons, e.g. the test QR).
-    public QrForm(string payload, Account account, decimal amount, string note = "", Screen? customer = null,
+    // payload null: a PC set to "scan on the tablet only" — no QR here, on
+    // the extra screen or on paper; the customer scans the tablet.
+    public QrForm(string? payload, Account account, decimal amount, string note = "", Screen? customer = null,
                   ExpressData.Bill? bill = null, string itemsWhy = "", bool test = false,
-                  Config? cfg = null, ExpressData.Bill? printBill = null, string printWhy = "", string tablet = "")
+                  LocalSettings? cfg = null, ExpressData.Bill? printBill = null, string printWhy = "", string tablet = "",
+                  string fingerprint = "")
     {
+        this.fingerprint = fingerprint;
+        if (payload == null) { customer = null; cfg = null; }
         this.payload = payload;
         this.account = account;
         this.amount = amount;
@@ -137,10 +148,12 @@ sealed class QrForm : Form
         int w = ClientSize.Width;
 
         var title = new Label { Text = (test ? "ทดสอบ: " : "") + account.Name, Font = F(18, FontStyle.Bold), AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(10), S(10), w - S(20), S(40)) };
-        var acc = new Label { Text = account.Detail != "" ? account.Detail : "พร้อมเพย์ " + PromptPay.Mask(account.PromptPayId), Font = F(12), ForeColor = Color.DimGray, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(10), S(50), w - S(20), S(26)) };
-        var pic = new PictureBox { Image = QrBitmap(payload, qrSize), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle((w - qrSize) / 2, S(80), qrSize, qrSize) };
+        var acc = new Label { Text = (account.Detail != "" ? account.Detail : "พร้อมเพย์ " + account.Masked) + (fingerprint != "" ? " · รหัสชุดบัญชี " + fingerprint : ""), Font = F(12), ForeColor = Color.DimGray, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(10), S(50), w - S(20), S(26)) };
+        Control pic = payload != null
+            ? new PictureBox { Image = QrBitmap(payload, qrSize), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle((w - qrSize) / 2, S(80), qrSize, qrSize) }
+            : new Label { Text = "📱\nให้ลูกค้าสแกน QR\nที่แท็บเล็ต", Font = F(26, FontStyle.Bold), ForeColor = Teal, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), S(80), w - S(40), qrSize) };
         var amt = new Label { Text = Money.Baht(amount) + " บาท", Font = F(36, FontStyle.Bold), ForeColor = Teal, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, S(84) + qrSize, w, S(70)) };
-        var hint = new Label { Text = (note != "" ? note + " · " : "") + "สแกนด้วยแอปธนาคาร ยอดเงินขึ้นให้อัตโนมัติ", Font = F(13), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, S(154) + qrSize, w, S(30)) };
+        var hint = new Label { Text = (note != "" ? note + " · " : "") + (payload != null ? "สแกนด้วยแอปธนาคาร ยอดเงินขึ้นให้อัตโนมัติ" : "เครื่องนี้ตั้งให้สแกนจากแท็บเล็ตเท่านั้น"), Font = F(13), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, S(154) + qrSize, w, S(30)) };
         var lines = new List<string>();
         if (test) lines.Add("สแกนด้วยแอปธนาคาร แล้วตรวจชื่อบัญชีผู้รับก่อนกดยืนยัน — เป็นการทดสอบ ไม่ต้องโอนจริง");
         else
@@ -186,7 +199,7 @@ sealed class QrForm : Form
         CustomerView? view = null;
         Shown += (_, _) =>
         {
-            if (customer != null)
+            if (customer != null && payload != null)
             {
                 var (above, below) = CustomerView.Texts(account.Name, account.Detail, amount, note, bill != null);
                 view = new CustomerView(customer, payload, above, below, bill);
@@ -195,7 +208,7 @@ sealed class QrForm : Form
             Activate();
             close.Focus();
         };
-        FormClosed += (_, _) => { view?.Close(); view?.Dispose(); pic.Image?.Dispose(); };
+        FormClosed += (_, _) => { view?.Close(); view?.Dispose(); (pic as PictureBox)?.Image?.Dispose(); };
     }
 
     // Tablet news that arrives after the window opened.
@@ -207,7 +220,7 @@ sealed class QrForm : Form
 
     async Task Print(bool withBill)
     {
-        if (printBtn == null || billBtn == null) return;
+        if (printBtn == null || billBtn == null || payload == null) return;
         bool billOn = billBtn.Enabled;
         printBtn.Enabled = billBtn.Enabled = false;
         var before = status.Text;
@@ -215,7 +228,7 @@ sealed class QrForm : Form
         status.Text = "กำลังพิมพ์...";
         try
         {
-            var rows = Slip.Build(account, amount, note, withBill ? printBill : null, DateTime.Now, footer);
+            var rows = Slip.Build(account, amount, note, withBill ? printBill : null, DateTime.Now, footer, fingerprint);
             await Task.Run(() => SlipPrinter.Print(printer, paper, rows, payload));
             Log.Write("printed " + (withBill ? "bill+QR" : "QR") + " " + note);
             status.ForeColor = Green;

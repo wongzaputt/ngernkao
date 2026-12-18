@@ -6,7 +6,7 @@ namespace NgernKao;
 // HKCU\...\CurrentVersion\Run pointing at this exe. No admin rights needed.
 // Not a Windows service: a service cannot see the cashier's desktop, Express
 // or the hotkey.
-static class Autostart
+public static class Autostart
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 

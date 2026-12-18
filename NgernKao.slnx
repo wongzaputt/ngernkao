@@ -1,4 +1,11 @@
 <Solution>
-  <Project Path="src/NgernKao/NgernKao.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/NgernKao.Core/NgernKao.Core.csproj" />
+    <Project Path="src/NgernKao.Desktop/NgernKao.Desktop.csproj" />
+    <Project Path="src/NgernKao.ServerCore/NgernKao.ServerCore.csproj" />
+    <Project Path="src/NgernKao/NgernKao.csproj" />
+    <Project Path="src/NgernKaoClient/NgernKaoClient.csproj" />
+    <Project Path="src/NgernKaoServer/NgernKaoServer.csproj" />
+  </Folder>
   <Project Path="tests/NgernKao.Tests/NgernKao.Tests.csproj" />
 </Solution>

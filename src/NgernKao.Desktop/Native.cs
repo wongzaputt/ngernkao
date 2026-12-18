@@ -3,7 +3,7 @@ using System.Text;
 
 namespace NgernKao;
 
-static class Native
+public static class Native
 {
     public const uint WM_GETTEXT = 0x000D, WM_MDIGETACTIVE = 0x0229, SMTO_ABORTIFHUNG = 0x0002;
     public const uint TB_GETSTATE = 0x0412, TB_COMMANDTOINDEX = 0x0419;

@@ -5,13 +5,13 @@ namespace NgernKao;
 // ngernkao.log beside config.json: one line per step of each Ctrl+Alt+Q, so
 // a press that "showed nothing" can be traced afterwards. What happened and
 // how long it took; no PromptPay IDs. Kept under 512 KB (the older half goes
-// to ngernkao.old.log).
-static class Log
+// to <name>.old.log).
+public static class Log
 {
     const long MaxBytes = 512 * 1024;
     static readonly object gate = new();
 
-    public static string FilePath => Path.Combine(Path.GetDirectoryName(Config.FilePath)!, "ngernkao.log");
+    public static string FilePath => Path.Combine(AppInfo.DataDir, AppInfo.Name.ToLowerInvariant() + ".log");
 
     public static void Write(string line)
     {
@@ -22,7 +22,7 @@ static class Log
                 var f = FilePath;
                 Directory.CreateDirectory(Path.GetDirectoryName(f)!);
                 if (File.Exists(f) && new FileInfo(f).Length > MaxBytes)
-                    File.Move(f, Path.Combine(Path.GetDirectoryName(f)!, "ngernkao.old.log"), overwrite: true);
+                    File.Move(f, Path.Combine(Path.GetDirectoryName(f)!, Path.GetFileNameWithoutExtension(f) + ".old.log"), overwrite: true);
                 File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + line.Replace("\r", " ").Replace("\n", " / ") + Environment.NewLine, Encoding.UTF8);
             }
         }

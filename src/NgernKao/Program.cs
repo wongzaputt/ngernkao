@@ -1,59 +1,18 @@
-using System.Drawing.Drawing2D;
-
 namespace NgernKao;
 
-// NgernKao (เงินเข้า): on the cashier PC, Ctrl+Alt+Q reads the total of the
-// Express cash-sale or billing-note screen, asks the cashier to confirm it and
-// pick the account, then shows a PromptPay QR for that amount. Never
+// NgernKao (เงินเข้า) for a shop with one PC: Ctrl+Alt+Q reads the total of
+// the Express cash-sale or billing-note screen, asks the cashier to confirm
+// it and pick the account, then shows a PromptPay QR for that amount. Never
 // automatic: one key press, one confirmation, and no QR when the amount read
-// is not a valid amount.
+// is not a valid amount. The accounts are locked with the owner's PIN (Vault).
 static class Program
 {
     [STAThread]
     static void Main(string[] args)
     {
-        // --probe <file>: what would be read from Express, for finding problems.
-        if (args.Length == 2 && args[0] == "--probe")
-        {
-            var r = ExpressReader.Read();
-            var text = $"{AppInfo.Title}\nok={r.Ok}\ndetail={r.Detail}\nkind={r.Kind}\nscreen={r.Screen}\namount={r.Amount}\nraw={r.Raw}\ndoc={r.DocNo}\ncustomer={r.Customer}\nmessage={r.Message}\n";
-            if (r.Ok && r.Kind == "sale")
-            {
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                var (bill, why) = ExpressData.Read(Config.Load().ExpressFolder, r.DocNo, r.Amount);
-                text += $"items_ms={sw.ElapsedMilliseconds}\nitems_why={why}\n";
-                if (bill != null)
-                {
-                    text += $"items_folder={bill.Folder}\nitems_amount={bill.Amount}\nitems_discount={bill.Discount}\nitems_vat={bill.Vat}\nitems_net={bill.Net}\n";
-                    foreach (var l in bill.Lines) text += $"item={l.Name} | {l.Qty} {l.Unit} | {l.Price} | {l.Disc} | {l.Amount}\n";
-                }
-            }
-            text += "\n---- windows ----\n" + ExpressReader.Diagnose();
-            File.WriteAllText(args[1], text);
-            return;
-        }
-        // --preview [bill no.]: a sample of the customer screen (not a payment
-        // QR) for a few seconds on the customer screen, or on the main screen
-        // when there is none. With a bill number: that bill's items.
-        if (args.Length >= 1 && args[0] == "--preview")
-        {
-            ApplicationConfiguration.Initialize();
-            var sc = CustomerScreen.Find(new Config { CustomerScreen = true }) ?? Screen.PrimaryScreen!;
-            var bill = ExpressData.Sample();
-            if (args.Length == 2)
-            {
-                var (b, why) = ExpressData.Read(Config.Load().ExpressFolder, args[1].Trim().ToUpperInvariant(), null);
-                if (b == null) { Ui.Message(why); return; }
-                bill = b;
-            }
-            var v = CustomerView.Sample(sc, bill);
-            var t = new System.Windows.Forms.Timer { Interval = args.Length == 2 ? 60000 : 8000 }; // a real bill: time to watch it scroll
-            t.Tick += (_, _) => v.Close();
-            t.Start();
-            v.Click += (_, _) => v.Close();
-            Application.Run(v);
-            return;
-        }
+        AppInfo.Init("NgernKao", "เงินเข้า");
+        if (args.Length == 2 && args[0] == "--probe") { TrayKit.Probe(args[1], Config.Load().ExpressFolder); return; }
+        if (args.Length >= 1 && args[0] == "--preview") { ApplicationConfiguration.Initialize(); TrayKit.Preview(args, Config.Load().ExpressFolder); return; }
         using var single = new Mutex(true, @"Local\NgernKao", out var first);
         if (!first) return; // already running in the tray
         ApplicationConfiguration.Initialize();
@@ -63,8 +22,6 @@ static class Program
 
 sealed class TrayApp : ApplicationContext
 {
-    const int HotkeyId = 1;
-    const uint ModAlt = 0x1, ModControl = 0x2, ModNoRepeat = 0x4000;
     readonly NotifyIcon tray;
     readonly HotkeyWindow hotkeys;
     Config cfg = Config.Load();
@@ -78,15 +35,18 @@ sealed class TrayApp : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("สร้าง QR จากยอดใน Express (Ctrl+Alt+Q)", null, async (_, _) => await MakeQr());
         menu.Items.Add("ตั้งค่า...", null, (_, _) => OpenSettings());
-        menu.Items.Add("เปิดโฟลเดอร์ log", null, (_, _) => OpenLogFolder());
+        menu.Items.Add("บันทึก QR (ใส่ PIN)...", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("ออกจากโปรแกรม", null, (_, _) => ExitThread());
-        tray = new NotifyIcon { Icon = MakeIcon(), Text = AppInfo.ThaiName + " " + AppInfo.Version + " (Ctrl+Alt+Q)", ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = TrayKit.MakeIcon(Color.FromArgb(22, 163, 74)), ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => OpenSettings();
+        UpdateTip();
 
         hotkeys = new HotkeyWindow(async () => await MakeQr());
-        if (!Native.RegisterHotKey(hotkeys.Handle, HotkeyId, ModControl | ModAlt | ModNoRepeat, (uint)Keys.Q))
+        if (!hotkeys.Registered)
             tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด Ctrl+Alt+Q ไม่ได้ (โปรแกรมอื่นใช้อยู่) — คลิกขวาที่ไอคอนแล้วเลือกสร้าง QR แทน", ToolTipIcon.Warning);
+        else if (cfg.Accounts.Count > 0 && !Vault.IsLocked)
+            tray.ShowBalloonTip(10000, AppInfo.ThaiName, "บัญชีรับเงินยังไม่ได้ล็อก — เปิดตั้งค่าแล้วตั้ง PIN 6 หลัก เพื่อไม่ให้ใครแก้บัญชีได้", ToolTipIcon.Warning);
         else
             tray.ShowBalloonTip(3000, AppInfo.ThaiName, "พร้อมใช้งาน — เปิดบิลใน Express (ไม่อยู่ระหว่างแก้ไข) แล้วกด Ctrl+Alt+Q", ToolTipIcon.Info);
         Log.Write("started " + AppInfo.Version + " (" + Environment.ProcessPath + ")");
@@ -94,8 +54,22 @@ sealed class TrayApp : ApplicationContext
         if (!cfg.IsSet) OpenSettings();
     }
 
-    // The shop's name on the tablet's welcome screen: the default account's.
-    string Shop => cfg.Accounts.Count > 0 ? cfg.Accounts[Math.Clamp(cfg.DefaultAccount, 0, cfg.Accounts.Count - 1)].Name : AppInfo.ThaiName;
+    // The tray tip shows the accounts' fingerprint, so the owner sees a change at a glance.
+    void UpdateTip()
+    {
+        var v = Vault.Read(cfg);
+        var tip = AppInfo.ThaiName + " " + AppInfo.Version + " (Ctrl+Alt+Q)" + (v.Fingerprint != "" ? " · รหัสชุดบัญชี " + v.Fingerprint : v.Locked ? "" : " · ยังไม่ล็อกบัญชี");
+        tray.Text = tip.Length > 63 ? tip[..63] : tip;
+    }
+
+    string Shop
+    {
+        get
+        {
+            var a = Vault.Read(cfg).Accounts;
+            return a.Count > 0 ? a[Math.Clamp(cfg.DefaultAccount, 0, a.Count - 1)].Name : AppInfo.ThaiName;
+        }
+    }
 
     // Starts, restarts or stops the tablet server to match the settings.
     void StartTablet()
@@ -133,19 +107,24 @@ sealed class TrayApp : ApplicationContext
             f.ShowDialog();
             cfg = Config.Load();
             StartTablet();
+            UpdateTip();
         }
         finally { busy = false; }
     }
 
-    static void OpenLogFolder()
+    void OpenLog()
     {
+        if (busy) return;
+        if (!Vault.IsLocked) { Ui.Message("ยังไม่ได้ตั้ง PIN — บันทึก QR เริ่มเก็บหลังตั้ง PIN ในหน้าตั้งค่า", false); return; }
+        busy = true;
         try
         {
-            var dir = Path.GetDirectoryName(Log.FilePath)!;
-            Directory.CreateDirectory(dir);
-            System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\"")?.Dispose();
+            using var key = LogForm.AskPin();
+            if (key == null) return;
+            using var f = new LogForm(key);
+            f.ShowDialog();
         }
-        catch (Exception e) { Ui.Message(e.Message); }
+        finally { busy = false; }
     }
 
     async Task MakeQr()
@@ -158,7 +137,9 @@ sealed class TrayApp : ApplicationContext
         try
         {
             cfg = Config.Load();
-            if (!cfg.IsSet)
+            var vault = Vault.Read(cfg);
+            if (vault.Problem != "") { Log.Write("accounts refused: " + vault.Problem); Ui.Message(vault.Problem); return; }
+            if (vault.Accounts.Count == 0)
             {
                 Ui.Message("ยังไม่ได้ตั้งบัญชีรับเงิน");
                 busy = false;
@@ -170,18 +151,9 @@ sealed class TrayApp : ApplicationContext
             var customer = CustomerScreen.Find(cfg);
             Ui.Aim(read.Window, customer);
             Log.Write("read Express " + T() + ": " + (read.Ok ? read.Kind + " " + read.DocNo + " " + Money.Baht(read.Amount) : "not read: " + read.Message + (read.Detail != "" ? " [" + read.Detail + "]" : "")));
-            if (!read.Ok)
-            {
-                Ui.Message(read.Message);
-                return;
-            }
-            if (read.Amount > PromptPay.MaxAmount)
-            {
-                Ui.Message("ยอด " + Money.Baht(read.Amount) + " บาท เกินกว่าที่ QR รองรับ — ไม่สร้าง QR");
-                return;
-            }
-            // The items for the customer screens and the printed slip are read
-            // meanwhile; the QR never waits long for them.
+            if (!read.Ok) { Ui.Message(read.Message); return; }
+            if (read.Amount > PromptPay.MaxAmount) { Ui.Message("ยอด " + Money.Baht(read.Amount) + " บาท เกินกว่าที่ QR รองรับ — ไม่สร้าง QR"); return; }
+            // The items for the customer screens and the slip are read meanwhile.
             var tab = tablet;
             bool showItems = cfg.ShowItems && (customer != null || tab != null);
             var items = read.Kind == "sale" && cfg.ExpressFolder != "" && (showItems || cfg.PrinterName != "")
@@ -189,7 +161,8 @@ sealed class TrayApp : ApplicationContext
                 : null;
 
             Account acc;
-            using (var confirm = new ConfirmForm(read, cfg.Accounts, cfg.DefaultAccount))
+            var warning = vault.Locked ? "" : "บัญชีรับเงินยังไม่ได้ล็อก — ให้เจ้าของตั้ง PIN ในหน้าตั้งค่า";
+            using (var confirm = new ConfirmForm(read, vault.Accounts, cfg.DefaultAccount, warning, vault.Fingerprint))
             {
                 confirm.Shown += (_, _) => Log.Write("confirm window shown " + T() + (Native.GetForegroundWindow() == confirm.Handle ? "" : " but NOT in front (in front: " + Log.Foreground() + ")"));
                 var answer = confirm.ShowDialog();
@@ -198,23 +171,20 @@ sealed class TrayApp : ApplicationContext
                 acc = confirm.Selected;
             }
 
-            // The bill must still show the same total after the confirmation.
+            // The bill must still show the same total, and the accounts must not have changed.
             var again = ExpressReader.Read();
             if (!again.Ok || again.Amount != read.Amount || again.DocNo != read.DocNo)
             {
                 Ui.Message("ยอดใน Express เปลี่ยนไประหว่างยืนยัน (" + (again.Ok ? Money.Baht(again.Amount) : again.Message) + ") — ยังไม่สร้าง QR กดใหม่อีกครั้ง");
                 return;
             }
+            var now = Vault.Read(cfg);
+            if (now.Problem != "" || now.Fingerprint != vault.Fingerprint) { Ui.Message(now.Problem != "" ? now.Problem : "บัญชีรับเงินเปลี่ยนไประหว่างยืนยัน — กดใหม่อีกครั้ง"); return; }
             var payload = PromptPay.Payload(acc.PromptPayId, read.Amount);
+            try { Vault.Append(new { type = "qr", doc = read.DocNo, kind = read.Kind, amount = read.Amount, account = acc.Name, mask = acc.Masked }); }
+            catch (Exception e) { Log.Write("qr log not written: " + e.Message); }
 
-            ExpressData.Bill? bill = null;
-            string itemsWhy = "";
-            if (items != null)
-            {
-                if (await Task.WhenAny(items, Task.Delay(3000)) == items) (bill, itemsWhy) = items.Result;
-                else itemsWhy = "อ่านข้อมูล Express นานเกินไป";
-                if (bill != null && (bill.DocNo != read.DocNo || bill.Net != read.Amount)) (bill, itemsWhy) = (null, "รายการไม่ตรงกับบิลบนจอ");
-            }
+            var (bill, itemsWhy) = await TrayKit.Items(items, read);
             var printBill = bill;
             var printWhy = itemsWhy != "" ? itemsWhy : read.Kind != "sale" ? "ไม่ใช่บิลขาย" : cfg.ExpressFolder == "" ? "ยังไม่ได้ตั้งโฟลเดอร์ข้อมูล Express" : "";
             if (!showItems) (bill, itemsWhy) = (null, "");
@@ -227,7 +197,7 @@ sealed class TrayApp : ApplicationContext
                 int n = tab.Clients;
                 tabletLine = n > 0 ? "QR แสดงบนแท็บเล็ตแล้ว" + (n > 1 ? " " + n + " เครื่อง" : "") : "แท็บเล็ตจอลูกค้ายังไม่ได้เชื่อมต่อ";
             }
-            using var show = new QrForm(payload, acc, read.Amount, read.Note, customer, bill, itemsWhy, cfg: cfg, printBill: printBill, printWhy: printWhy, tablet: tabletLine);
+            using var show = new QrForm(payload, acc, read.Amount, read.Note, customer, bill, itemsWhy, cfg: cfg, printBill: printBill, printWhy: printWhy, tablet: tabletLine, fingerprint: vault.Fingerprint);
             show.Shown += (_, _) => Log.Write("QR window shown " + T() + (Native.GetForegroundWindow() == show.Handle ? "" : " but NOT in front (in front: " + Log.Foreground() + ")"));
             try { show.ShowDialog(); }
             finally
@@ -257,44 +227,9 @@ sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         tablet?.Dispose();
-        Native.UnregisterHotKey(hotkeys.Handle, HotkeyId);
-        hotkeys.DestroyHandle();
+        hotkeys.Dispose();
         tray.Visible = false;
         tray.Dispose();
         base.ExitThreadCore();
-    }
-
-    // A small "฿" tray icon, drawn so no image file is needed.
-    static Icon MakeIcon()
-    {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var bg = new SolidBrush(Color.FromArgb(22, 163, 74));
-            g.FillEllipse(bg, 0, 0, 31, 31);
-            using var f = new Font("Segoe UI", 20, FontStyle.Bold, GraphicsUnit.Pixel);
-            TextRenderer.DrawText(g, "฿", f, new Rectangle(0, 0, 32, 32), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        }
-        return Icon.FromHandle(bmp.GetHicon());
-    }
-
-    sealed class HotkeyWindow : NativeWindow
-    {
-        const int WM_HOTKEY = 0x0312;
-        readonly Action onHotkey;
-
-        public HotkeyWindow(Action onHotkey)
-        {
-            this.onHotkey = onHotkey;
-            CreateHandle(new CreateParams());
-        }
-
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == WM_HOTKEY) onHotkey();
-            base.WndProc(ref m);
-        }
     }
 }

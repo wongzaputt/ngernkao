@@ -2,7 +2,7 @@ using QRCoder;
 
 namespace NgernKao;
 
-static class Ui
+public static class Ui
 {
     public static readonly Color Teal = Color.FromArgb(21, 94, 117);
     public static readonly Color Red = Color.FromArgb(185, 28, 28);

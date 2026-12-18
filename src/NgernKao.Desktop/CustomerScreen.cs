@@ -6,11 +6,11 @@ namespace NgernKao;
 // Screens are looked up again at every QR, so a screen plugged in or out
 // during the day needs no restart. Never by position in Screen.AllScreens:
 // that order changes when a screen is re-plugged.
-static class CustomerScreen
+public static class CustomerScreen
 {
     // The screen for the customer, or null to show the QR on the cashier's
     // screen only: turned off, no extra screen, or Duplicate mode.
-    public static Screen? Find(Config cfg)
+    public static Screen? Find(LocalSettings cfg)
     {
         if (!cfg.CustomerScreen) return null;
         var extra = Extra();
@@ -30,7 +30,7 @@ static class CustomerScreen
 // takes the keyboard from the cashier. Painted in the screen's own pixels so a
 // screen with another Windows scale still fits exactly, and every square of
 // the QR is the same whole number of pixels, so it stays sharp on a small screen.
-sealed class CustomerView : Form
+public sealed class CustomerView : Form
 {
     public sealed record Line(string Text, float Size, bool Bold = false, Color? Color = null);
 
