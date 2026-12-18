@@ -69,7 +69,7 @@ public sealed class RecoveryCodeForm : Form
         Font = F(11);
         int w = S(560), L = S(20);
         var head = new Label { Text = "จดรหัสกู้คืนนี้เก็บไว้ในที่ปลอดภัย (ไม่ใช่ที่เครื่องนี้)", Font = F(13, FontStyle.Bold), Bounds = new Rectangle(L, S(14), w - S(40), S(30)) };
-        var c = new TextBox { Text = code, ReadOnly = true, Font = new Font("Consolas", 20 * Scale, FontStyle.Bold, GraphicsUnit.Point), TextAlign = HorizontalAlignment.Center, Bounds = new Rectangle(L, S(52), w - S(40), S(44)) };
+        var c = new TextBox { Text = code, ReadOnly = true, Font = new Font("Consolas", 20 * Ui.Scale, FontStyle.Bold, GraphicsUnit.Point), TextAlign = HorizontalAlignment.Center, Bounds = new Rectangle(L, S(52), w - S(40), S(44)) };
         var note = new Label
         {
             Text = "ถ้าลืม PIN ใช้รหัสนี้ตั้ง PIN ใหม่ได้ โดยบัญชีและบันทึกเดิมยังอยู่\nถ้าลืมทั้ง PIN และรหัสนี้ ต้องล้างแล้วตั้งบัญชีใหม่ และบันทึก QR เดิมจะเปิดอ่านไม่ได้อีก\nรหัสนี้จะไม่แสดงอีก",
