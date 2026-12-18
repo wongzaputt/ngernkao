@@ -13,6 +13,7 @@ static class Program
         using var single = new Mutex(true, @"Local\NgernKaoServer", out var first);
         ApplicationConfiguration.Initialize();
         if (!first) { OpenAdmin(new Store(DataFolder).Read(d => d.Settings.Port)); return; } // already running: open its page
+        Autostart.RemoveOldUserEntry(); // before 0.4: a per-user entry for an exe put anywhere
         Application.Run(new TrayApp());
     }
 
@@ -45,9 +46,6 @@ sealed class TrayApp : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("เปิดหน้าผู้ดูแล", null, (_, _) => Program.OpenAdmin(port));
         menu.Items.Add("อนุญาตใน Windows Firewall (พอร์ต " + port + ")...", null, (_, _) => Firewall.Allow(null, port, "NgernKaoServer"));
-        var auto = new ToolStripMenuItem("เปิดโปรแกรมเองเมื่อเข้า Windows") { Checked = Autostart.IsOn, CheckOnClick = true };
-        auto.CheckedChanged += (_, _) => { try { Autostart.Set(auto.Checked); } catch (Exception e) { Ui.Message(e.Message); } };
-        menu.Items.Add(auto);
         menu.Items.Add("เปิดโฟลเดอร์ข้อมูล", null, (_, _) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + Program.DataFolder + "\"")?.Dispose(); } catch { } });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("ออกจากโปรแกรม (เครื่องแคชเชียร์จะสร้าง QR ไม่ได้)", null, (_, _) =>
@@ -71,7 +69,6 @@ sealed class TrayApp : ApplicationContext
             tray.Visible = false;
             Environment.Exit(1);
         }
-        if (!Autostart.IsOn && noPin) { try { Autostart.Set(true); auto.Checked = true; } catch { } } // a new owner's PC: start with Windows
         if (noPin)
         {
             tray.ShowBalloonTip(10000, AppInfo.ThaiName, "เริ่มใช้งาน: เปิดหน้าผู้ดูแลเพื่อตั้ง PIN และเพิ่มบัญชีรับเงิน", ToolTipIcon.Info);

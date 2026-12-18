@@ -8,7 +8,7 @@ namespace NgernKao;
 public sealed class CommonTabs
 {
     readonly TextBox folder;
-    readonly CheckBox items, cust, auto;
+    readonly CheckBox items, cust;
     readonly ComboBox screens, printers, paper;
     readonly TextBox footer;
     readonly List<Screen> extra;
@@ -124,19 +124,15 @@ public sealed class CommonTabs
 
         // ---- general ----
         var pGen = Page("ทั่วไป");
-        auto = new CheckBox
-        {
-            Text = "เปิดโปรแกรมเองเมื่อเข้า Windows" + (Autostart.PointsElsewhere ? " (ตอนนี้ชี้ไปที่ไฟล์อื่น — กดบันทึกเพื่อใช้ไฟล์นี้)" : ""),
-            Checked = Autostart.IsOn || newPc,
-            Bounds = new Rectangle(L, S(14), W, S(30)),
-        };
         var logBtn = new Button { Text = "เปิดโฟลเดอร์การตั้งค่าและ log", Bounds = new Rectangle(L, S(150), S(300), S(36)) };
         logBtn.Click += (_, _) =>
         {
             try { Directory.CreateDirectory(AppInfo.DataDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + AppInfo.DataDir + "\"")?.Dispose(); }
             catch { }
         };
-        pGen.Controls.AddRange([auto,
+        pGen.Controls.AddRange([
+            new Label { Text = Autostart.IsOn ? "✓ เปิดโปรแกรมเองเมื่อเข้า Windows (ตั้งโดยตัวติดตั้ง)" : "ไม่ได้ตั้งให้เปิดเองเมื่อเข้า Windows — ติดตั้งใหม่ด้วย NgernKao-Setup แล้วเลือก \"เปิดเองเมื่อเข้า Windows\"",
+                        ForeColor = Autostart.IsOn ? Green : Color.FromArgb(180, 83, 9), Bounds = new Rectangle(L, S(14), W, S(30)) },
             Hint("ปุ่มลัดสร้าง QR: Ctrl+Alt+Q ที่หน้าขายเงินสด ขายเงินเชื่อ หรือใบวางบิลของ Express (บันทึกหรือกด ESC ออกจากการแก้ไขก่อน)\n" +
                  "ถ้า Express รันแบบ Run as administrator โปรแกรมนี้ต้องรันแบบ administrator ด้วย", S(50), S(60)),
             Hint("การตั้งค่าเก็บที่ " + LocalSettings.FilePath, S(116), S(26)), logBtn,
@@ -166,12 +162,5 @@ public sealed class CommonTabs
         cfg.PrinterName = printers.SelectedIndex > 0 ? (string)printers.SelectedItem! : "";
         cfg.PaperWidth = paper.SelectedIndex == 1 ? 58 : 80;
         cfg.SlipFooter = footer.Text.Trim();
-    }
-
-    // After the settings are saved.
-    public void ApplyAutostart()
-    {
-        try { Autostart.Set(auto.Checked); }
-        catch (Exception ex) { Ui.Message("บันทึกการตั้งค่าแล้ว แต่ตั้งให้เปิดเองเมื่อเข้า Windows ไม่ได้: " + ex.Message); }
     }
 }

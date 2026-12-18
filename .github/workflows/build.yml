@@ -1,7 +1,7 @@
 name: build
 
 # Every push and pull request: run the checks and build the exe.
-# A release (NgernKao-x.y.z-win-x64.exe on the Releases page, tag vx.y.z):
+# A release (NgernKao-Setup-x.y.z.exe on the Releases page, tag vx.y.z):
 #  - push a tag vx.y.z, or
 #  - push to main a commit whose message holds [release]: the version is
 #    <NgkVersion> in Directory.Build.props and the tag is made here.
@@ -49,27 +49,39 @@ jobs:
       - name: Publish win-x64
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force out/all | Out-Null
           foreach ($p in 'NgernKao', 'NgernKaoClient', 'NgernKaoServer') {
             dotnet publish "src/$p" -c Release -o "out/$p" -p:NgkVersion=${{ steps.v.outputs.version }}
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Copy-Item "out/$p/$p.exe" out/all/
           }
 
-      - name: Name and checksum
+      # One installer for the three programs (Inno Setup; installed from
+      # Chocolatey when the runner does not have it).
+      - name: Installer
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force publish | Out-Null
-          foreach ($p in 'NgernKao', 'NgernKaoClient', 'NgernKaoServer') {
-            $name = "$p-${{ steps.v.outputs.version }}-win-x64.exe"
-            Move-Item "out/$p/$p.exe" "publish/$name"
-            $hash = (Get-FileHash "publish/$name" -Algorithm SHA256).Hash.ToLower()
-            "$hash  $name" | Out-File -Encoding ascii "publish/$name.sha256"
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           }
-          Get-ChildItem publish
+          $v = '${{ steps.v.outputs.version }}'
+          $num = $v -replace '-.*$', ''
+          New-Item -ItemType Directory -Force publish | Out-Null
+          & $iscc /Qp "/DMyVersion=$v" "/DNumVersion=$num" "/DSrc=$((Resolve-Path out/all).Path)" installer/NgernKao.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $name = "NgernKao-Setup-$v.exe"
+          $hash = (Get-FileHash "publish/$name" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Out-File -Encoding ascii "publish/$name.sha256"
+          Get-ChildItem publish, out/all
 
       - uses: actions/upload-artifact@v4
         with:
           name: NgernKao-${{ steps.v.outputs.version }}-win-x64
-          path: publish/*
+          path: |
+            publish/*
+            out/all/*.exe
 
       - name: Release
         if: steps.v.outputs.release == 'true'

@@ -16,6 +16,7 @@ static class Program
         if (args.Length >= 1 && args[0] == "--preview") { ApplicationConfiguration.Initialize(); TrayKit.Preview(args, ClientConfig.Load().ExpressFolder); return; }
         using var single = new Mutex(true, @"Local\NgernKaoClient", out var first);
         if (!first) return;
+        Autostart.RemoveOldUserEntry(); // before 0.4: a per-user entry for an exe put anywhere
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApp());
     }
@@ -252,7 +253,6 @@ sealed class SettingsForm : Form
             common.ApplyTo(cfg);
             try { cfg.Save(); }
             catch (Exception ex) { result.Text = "✗ บันทึกไม่ได้: " + ex.Message; e.Cancel = true; return; }
-            common.ApplyAutostart();
         };
     }
 }

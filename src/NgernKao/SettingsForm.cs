@@ -209,7 +209,6 @@ sealed class SettingsForm : Form
                 e.Cancel = true;
                 return;
             }
-            common.ApplyAutostart();
         };
         FormClosed += (_, _) => { key?.Dispose(); linkQr.Image?.Dispose(); };
     }

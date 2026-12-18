@@ -15,6 +15,7 @@ static class Program
         if (args.Length >= 1 && args[0] == "--preview") { ApplicationConfiguration.Initialize(); TrayKit.Preview(args, Config.Load().ExpressFolder); return; }
         using var single = new Mutex(true, @"Local\NgernKao", out var first);
         if (!first) return; // already running in the tray
+        Autostart.RemoveOldUserEntry(); // before 0.4: a per-user entry for an exe put anywhere
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApp());
     }

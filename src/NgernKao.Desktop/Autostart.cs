@@ -2,32 +2,39 @@ using Microsoft.Win32;
 
 namespace NgernKao;
 
-// "เปิดโปรแกรมเองเมื่อเข้า Windows": a value under this Windows user's
-// HKCU\...\CurrentVersion\Run pointing at this exe. No admin rights needed.
-// Not a Windows service: a service cannot see the cashier's desktop, Express
-// or the hotkey.
+// "เปิดโปรแกรมเองเมื่อเข้า Windows" is set by the installer (NgernKao-Setup),
+// for every Windows user of the PC (HKLM\...\Run). Versions before 0.4 set it
+// per user (HKCU\...\Run) for an exe put anywhere: that old entry is removed
+// at start, so the old copy is not started any more.
 public static class Autostart
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    static string ExePath => Environment.ProcessPath ?? Application.ExecutablePath;
-    static string Command => "\"" + ExePath + "\"";
-
-    public static string Current()
+    public static void RemoveOldUserEntry()
     {
-        using var k = Registry.CurrentUser.OpenSubKey(RunKey);
-        return k?.GetValue(AppInfo.Name) as string ?? "";
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (k?.GetValue(AppInfo.Name) is string old)
+            {
+                k.DeleteValue(AppInfo.Name);
+                Log.Write("removed the old start-with-Windows entry of this user: " + old);
+            }
+        }
+        catch (Exception e) { Log.Write("old start-with-Windows entry not removed: " + e.Message); }
     }
 
-    public static bool IsOn => Current() != "";
-
-    // On, but for another copy of the exe (moved, or a newer download elsewhere).
-    public static bool PointsElsewhere => IsOn && !string.Equals(Current(), Command, StringComparison.OrdinalIgnoreCase);
-
-    public static void Set(bool on)
+    // As the installer set it: on for this PC.
+    public static bool IsOn
     {
-        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) k.SetValue(AppInfo.Name, Command);
-        else if (k.GetValue(AppInfo.Name) != null) k.DeleteValue(AppInfo.Name);
+        get
+        {
+            try
+            {
+                using var k = Registry.LocalMachine.OpenSubKey(RunKey);
+                return k?.GetValue(AppInfo.Name) != null;
+            }
+            catch { return false; }
+        }
     }
 }
