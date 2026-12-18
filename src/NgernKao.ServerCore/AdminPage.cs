@@ -112,7 +112,7 @@ function render() {
   const tabs = [["home", "ภาพรวมวันนี้"], ["accounts", "บัญชีรับเงิน"], ["devices", "เครื่องแคชเชียร์"], ["log", "บันทึก"], ["settings", "ตั้งค่า"]];
   $("#app").innerHTML = `<header><h1>เงินเข้า — เครื่องเจ้าของ</h1><span class="v">${esc(data.version)}</span>
     <nav>${tabs.map(t => `<button data-tab="${t[0]}" class="${tab === t[0] ? "on" : ""}">${t[1]}</button>`).join("")}</nav></header><main id="main"></main>`;
-  document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+  document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; load().catch(fail); });
   ({ home: home, accounts: accounts, devices: devices, log: logTab, settings: settings })[tab]().catch(fail);
 }
 
@@ -120,10 +120,10 @@ function render() {
 async function home() {
   const t = today();
   const r = await api("GET", "/admin/api/log?from=" + t + "&to=" + t);
-  const qrs = r.rows.filter(x => x.type === "qr");
+  const qrs = r.rows.filter(x => x.type === "QR");
   const by = {};
   qrs.forEach(q => { const k = q.account + " · " + q.mask; by[k] = by[k] || { n: 0, sum: 0 }; by[k].n++; by[k].sum += q.amount; });
-  const changes = r.rows.filter(x => x.type !== "qr" && x.type !== "admin-login-failed");
+  const changes = r.rows.filter(x => x.type !== "QR");
   $("#main").innerHTML = `
     ${r.problems.length ? `<div class="warn">⚠ บันทึกถูกแก้ไขหรือหายบางส่วน: ${r.problems.map(esc).join(" · ")}</div>` : ""}
     ${data.accounts.length === 0 ? `<div class="warn">ยังไม่มีบัญชีรับเงิน — ไปที่แท็บ "บัญชีรับเงิน"</div>` : ""}
@@ -133,7 +133,7 @@ async function home() {
       </table><p class="muted">ยอดนี้คือยอดที่สร้าง QR ไม่ใช่ยอดที่เงินเข้าแล้ว — เทียบกับรายการเงินเข้าในแอปธนาคารทุกวัน</p></div>
     <div class="card"><h2>เครื่องแคชเชียร์</h2><table><tr><th>เครื่อง</th><th>ใช้ล่าสุด</th><th>แท็บเล็ตที่ต่ออยู่</th></tr>
       ${data.devices.map(d => `<tr><td>${esc(d.name)}${d.tabletOnly ? ' <span class="pill">สแกนจากแท็บเล็ตเท่านั้น</span>' : ""}</td><td>${when(d.lastSeen)}</td><td>${d.tabletsOnline}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">ยังไม่มี</td></tr>'}</table></div>
-    ${changes.length ? `<div class="card"><h2>การเปลี่ยนแปลงวันนี้</h2><table>${changes.map(c => `<tr><td>${esc(c.at)}</td><td>${esc(c.type)}</td><td class="muted">${esc(c.detail)}</td></tr>`).join("")}</table></div>` : ""}`;
+    ${changes.length ? `<div class="card"><h2>การเปลี่ยนแปลงวันนี้</h2><table>${changes.map(c => `<tr><td style="white-space:nowrap">${esc(c.at)}</td><td>${esc(c.type)}</td><td>${esc(c.detail)}</td></tr>`).join("")}</table></div>` : ""}`;
 }
 
 // ---- accounts ----
@@ -241,8 +241,8 @@ async function logTab() {
     const f = $("#f").value, t = $("#t").value;
     $("#csv").href = "/admin/api/log.csv?from=" + f + "&to=" + t;
     const r = await api("GET", "/admin/api/log?from=" + f + "&to=" + t);
-    const rows = $("#qo").checked ? r.rows.filter(x => x.type === "qr") : r.rows;
-    const qrs = r.rows.filter(x => x.type === "qr");
+    const rows = $("#qo").checked ? r.rows.filter(x => x.type === "QR") : r.rows;
+    const qrs = r.rows.filter(x => x.type === "QR");
     $("#out").innerHTML = (r.problems.length ? `<div class="warn">⚠ ${r.problems.map(esc).join(" · ")}</div>` : `<p class="ok">✓ บันทึกต่อกันครบ ไม่มีการแก้ไข (${r.total} รายการทั้งหมด)</p>`)
       + `<p><b>QR ${qrs.length} ใบ · รวม ${baht(qrs.reduce((s, q) => s + q.amount, 0))} บาท</b></p>`
       + `<table><tr><th>#</th><th>เวลา</th><th>ประเภท</th><th>เครื่อง</th><th>ผู้ใช้</th><th>เลขที่บิล</th><th class="r">ยอด</th><th>บัญชี</th><th></th></tr>`

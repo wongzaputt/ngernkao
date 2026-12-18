@@ -157,8 +157,8 @@ static class ServerTests
         // ---- the log ----
         var log = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/log")));
         var rows = log!["rows"]!.AsArray();
-        check(rows.Count(r => r!["type"]!.GetValue<string>() == "qr") == 3 && log["problems"]!.AsArray().Count == 0, "server: 3 QRs logged, chain intact");
-        check(rows.Any(r => r!["type"]!.GetValue<string>() == "device-paired") && rows.Any(r => r!["type"]!.GetValue<string>() == "account-added"), "server: changes logged");
+        check(rows.Count(r => r!["type"]!.GetValue<string>() == "QR") == 3 && log["problems"]!.AsArray().Count == 0, "server: 3 QRs logged, chain intact");
+        check(rows.Any(r => r!["detail"]!.GetValue<string>().StartsWith("จับคู่เครื่อง POS1")) && rows.Any(r => r!["detail"]!.GetValue<string>().StartsWith("เพิ่มบัญชี ร้านตัวอย่าง xxx-xxx-5678")), "server: changes logged in Thai");
         var csv = await (await admin.SendAsync(A(HttpMethod.Get, "/admin/api/log.csv"))).Content.ReadAsStringAsync();
         check(csv.Contains("1S6900001") && csv.Contains("3800.00"), "server: CSV");
 

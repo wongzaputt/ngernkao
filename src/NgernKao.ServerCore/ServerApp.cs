@@ -109,6 +109,7 @@ public static class ServerApp
         });
 
         app.MapGet("/", () => Results.Redirect("/admin"));
+        app.MapGet("/favicon.ico", () => Results.NoContent());
         app.MapGet("/admin", () => Results.Content(AdminPage.Html, "text/html; charset=utf-8"));
 
         app.MapGet("/admin/api/state", (HttpContext c) => Results.Json(new
@@ -507,6 +508,17 @@ public static class ServerApp
         });
     }
 
+    static string TypeName(string t) => t switch
+    {
+        "qr" => "QR",
+        "account-added" or "account-changed" or "account-removed" => "บัญชี",
+        "device-paired" or "device-changed" or "device-revoked" => "เครื่อง",
+        "tablet-added" or "tablet-removed" => "แท็บเล็ต",
+        "settings-changed" => "ตั้งค่า",
+        "admin-pin-set" or "admin-pin-changed" or "admin-login-failed" => "PIN",
+        _ => t,
+    };
+
     public sealed record LogRow(long Seq, string At, string Type, string Device, string User, string Doc, decimal? Amount, string Account, string Mask, string Detail);
 
     // The log between two dates (yyyy-MM-dd, both included), with the chain's problems.
@@ -523,12 +535,26 @@ public static class ServerApp
             if (string.CompareOrdinal(at, f) < 0 || string.CompareOrdinal(at, t) > 0) continue;
             var type = S("type");
             decimal? amount = type == "qr" && d["amount"] is JsonNode a ? a.GetValue<decimal>() : null;
+            string B(string k) => d["before"]?[k]?.ToString() ?? "";
             var detail = type switch
             {
                 "qr" => d["tabletOnly"]?.GetValue<bool>() == true ? "สแกนจากแท็บเล็ตเท่านั้น" : "",
-                _ => string.Join(" ", d.Where(kv => kv.Key is not ("type" or "at")).Select(kv => kv.Key + "=" + kv.Value?.ToJsonString())),
+                "account-added" => "เพิ่มบัญชี " + S("name") + " " + S("mask") + (S("enabled") == "false" ? " (ปิด)" : ""),
+                "account-changed" => "แก้บัญชี " + S("name") + " " + S("mask") + (S("enabled") == "false" ? " (ปิด)" : "") + " — เดิม " + B("name") + " " + B("mask") + (B("enabled") == "false" ? " (ปิด)" : ""),
+                "account-removed" => "ลบบัญชี " + S("name") + " " + S("mask"),
+                "device-paired" => "จับคู่เครื่อง " + S("name") + " (" + S("machine") + ", " + S("user") + ", " + S("ip") + ")",
+                "device-changed" => "แก้การตั้งค่าเครื่อง " + S("name") + (S("tabletOnly") == "true" ? " · สแกนจากแท็บเล็ตเท่านั้น" : ""),
+                "device-revoked" => "ยกเลิกเครื่อง " + S("name"),
+                "tablet-added" => "เพิ่มแท็บเล็ต " + S("name"),
+                "tablet-removed" => "เอาแท็บเล็ตออก",
+                "settings-changed" => "ตั้งค่า: เพดาน " + S("maxAmount") + " · ชื่อร้าน " + S("shopName") + " · พอร์ต " + S("port"),
+                "admin-pin-set" => "ตั้ง PIN ผู้ดูแล",
+                "admin-pin-changed" => "เปลี่ยน PIN ผู้ดูแล",
+                "admin-login-failed" => "ใส่ PIN ผู้ดูแลผิด",
+                _ => "",
             };
-            rows.Add(new(e.Seq, at, type, S("deviceName"), S("user"), S("doc"), amount, S("accountName"), S("mask"), detail));
+            var device = type == "qr" ? S("deviceName") : "";
+            rows.Add(new(e.Seq, at, TypeName(type), device, S("user"), S("doc"), amount, S("accountName"), S("mask"), detail));
         }
         return (rows, r.Problems, r.Entries.Count);
     }
