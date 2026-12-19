@@ -2,7 +2,7 @@
   <!-- One place for the .NET version. Windows parts add -windows. -->
   <PropertyGroup>
     <NgkTfm Condition="'$(NgkTfm)' == ''">net10.0</NgkTfm>
-    <NgkVersion>0.4.1</NgkVersion>
+    <NgkVersion>0.5.0</NgkVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>

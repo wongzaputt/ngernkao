@@ -76,20 +76,59 @@ public static class TrayKit
     }
 }
 
-// Ctrl+Alt+Q from anywhere in Windows.
+// The hotkey that makes a QR, from anywhere in Windows: Ctrl+Alt+Q unless
+// the settings say another (another program may use Ctrl+Alt+Q already).
 public sealed class HotkeyWindow : NativeWindow, IDisposable
 {
     const int WM_HOTKEY = 0x0312, Id = 1;
-    const uint ModAlt = 0x1, ModControl = 0x2, ModNoRepeat = 0x4000;
+    const uint ModAlt = 0x1, ModControl = 0x2, ModShift = 0x4, ModNoRepeat = 0x4000;
+    public const string Default = "Ctrl+Alt+Q";
+    // Never a key alone or with Shift only: Express uses the F keys and the cashier types.
+    public static readonly string[] Choices =
+        ["Ctrl+Alt+Q", "Ctrl+Alt+W", "Ctrl+Alt+E", "Ctrl+Alt+R", "Ctrl+Alt+P", "Ctrl+Alt+Z", "Ctrl+Shift+Q",
+         "Ctrl+Alt+F9", "Ctrl+Alt+F10", "Ctrl+Alt+F11", "Ctrl+Alt+F12"];
     readonly Action onHotkey;
 
-    public bool Registered { get; }
+    public bool Registered { get; private set; }
+    public string Combo { get; private set; } = "";
 
-    public HotkeyWindow(Action onHotkey)
+    public HotkeyWindow(Action onHotkey, string combo = Default)
     {
         this.onHotkey = onHotkey;
         CreateHandle(new CreateParams());
-        Registered = Native.RegisterHotKey(Handle, Id, ModControl | ModAlt | ModNoRepeat, (uint)Keys.Q);
+        Set(combo);
+    }
+
+    // Changes the hotkey; false = another program has it.
+    public bool Set(string combo)
+    {
+        if (!TryParse(combo, out _, out _)) combo = Default;
+        if (Registered && combo == Combo) return true;
+        if (Registered) Native.UnregisterHotKey(Handle, Id);
+        TryParse(combo, out var mods, out var key);
+        Combo = combo;
+        Registered = Native.RegisterHotKey(Handle, Id, mods | ModNoRepeat, (uint)key);
+        return Registered;
+    }
+
+    public static bool TryParse(string? combo, out uint mods, out Keys key)
+    {
+        mods = 0;
+        key = Keys.None;
+        if (string.IsNullOrWhiteSpace(combo)) return false;
+        var parts = combo.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        foreach (var p in parts[..^1])
+        {
+            switch (p.ToLowerInvariant())
+            {
+                case "ctrl": mods |= ModControl; break;
+                case "alt": mods |= ModAlt; break;
+                case "shift": mods |= ModShift; break;
+                default: return false;
+            }
+        }
+        return (mods & ModControl) != 0 && (mods & (ModAlt | ModShift)) != 0 &&
+               Enum.TryParse(parts[^1], true, out key) && key is >= Keys.A and <= Keys.Z or >= Keys.F1 and <= Keys.F12;
     }
 
     protected override void WndProc(ref Message m)
@@ -100,7 +139,92 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
 
     public void Dispose()
     {
-        Native.UnregisterHotKey(Handle, Id);
+        if (Registered) Native.UnregisterHotKey(Handle, Id);
         DestroyHandle();
+    }
+}
+
+// A new release on GitHub: a line at the top of the tray menu, and one
+// balloon per version. Looked for a minute after start, then every few
+// hours (GitHub is asked at most once in 20 hours; update.json keeps it).
+public sealed class UpdateNotifier : IDisposable
+{
+    const string BalloonTitle = "เงินเข้า — มีรุ่นใหม่";
+    readonly NotifyIcon tray;
+    readonly Func<bool> enabled;
+    readonly ToolStripMenuItem item;
+    readonly System.Windows.Forms.Timer timer;
+    UpdateCheck.Release? found;
+
+    sealed class State
+    {
+        public DateTime Checked { get; set; }
+        public string Latest { get; set; } = "";
+        public string Url { get; set; } = "";
+        public string Notified { get; set; } = "";
+    }
+
+    static string FilePath => Path.Combine(AppInfo.DataDir, "update.json");
+
+    public UpdateNotifier(NotifyIcon tray, Func<bool> enabled)
+    {
+        this.tray = tray;
+        this.enabled = enabled;
+        item = new ToolStripMenuItem { Visible = false, Font = new Font(SystemFonts.MenuFont ?? Control.DefaultFont, FontStyle.Bold) };
+        item.Click += (_, _) => Open();
+        tray.ContextMenuStrip?.Items.Insert(0, item);
+        tray.BalloonTipClicked += (_, _) => { if (tray.BalloonTipTitle == BalloonTitle) Open(); };
+        timer = new System.Windows.Forms.Timer { Interval = 60_000 };
+        timer.Tick += async (_, _) => { timer.Interval = 4 * 3600_000; await Check(); };
+        timer.Start();
+    }
+
+    void Open()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(found?.Url ?? UpdateCheck.ReleasesPage) { UseShellExecute = true })?.Dispose(); }
+        catch { }
+    }
+
+    async Task Check()
+    {
+        if (!enabled()) { item.Visible = false; return; }
+        State st;
+        try { st = File.Exists(FilePath) ? System.Text.Json.JsonSerializer.Deserialize<State>(File.ReadAllText(FilePath)) ?? new() : new(); }
+        catch { st = new(); }
+        if (DateTime.Now - st.Checked > TimeSpan.FromHours(20) || st.Latest == "")
+        {
+            var r = await UpdateCheck.Latest();
+            if (r == null) return; // offline: next time
+            st.Checked = DateTime.Now;
+            st.Latest = r.Version;
+            st.Url = r.Url;
+        }
+        if (!UpdateCheck.IsNewer(st.Latest, AppInfo.Version)) { item.Visible = false; Save(st); return; }
+        found = new(st.Latest, st.Url);
+        item.Text = "⬆ มีรุ่นใหม่ " + st.Latest + " — เปิดหน้าดาวน์โหลด";
+        item.Visible = true;
+        if (st.Notified != st.Latest)
+        {
+            tray.ShowBalloonTip(15000, BalloonTitle, UpdateCheck.Notice(found) + " (คลิกที่นี่)", ToolTipIcon.Info);
+            st.Notified = st.Latest;
+            Log.Write("new release " + st.Latest);
+        }
+        Save(st);
+    }
+
+    static void Save(State st)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppInfo.DataDir);
+            File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(st));
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        timer.Stop();
+        timer.Dispose();
     }
 }

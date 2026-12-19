@@ -77,7 +77,9 @@ public sealed class ServerClient
     public Task<Api.PairResponse> Pair(string code, string name) =>
         Send<Api.PairResponse>(() => http.PostAsJsonAsync("api/pair", new Api.PairRequest(code.Trim(), name.Trim(), Environment.MachineName, Environment.UserName, AppInfo.Version), Web));
 
-    public Task<Api.InfoResponse> Info() => Send<Api.InfoResponse>(() => http.GetAsync("api/info"));
+    // doc: a bill number, to hear about the QRs made for it before.
+    public Task<Api.InfoResponse> Info(string doc = "") =>
+        Send<Api.InfoResponse>(() => http.GetAsync("api/info" + (doc.Trim() != "" ? "?doc=" + Uri.EscapeDataString(doc.Trim()) : "")));
 
     public Task<Api.QrResponse> Qr(Api.QrRequest r) => Send<Api.QrResponse>(() => http.PostAsJsonAsync("api/qr", r, Web));
 

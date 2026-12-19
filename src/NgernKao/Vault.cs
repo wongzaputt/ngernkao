@@ -9,7 +9,9 @@ namespace NgernKao;
 //   lock.json      the PIN lock (PinLock): the public key, the sealed private key
 //   accounts.json  the accounts, signed with the PIN's key
 //   tries.json     wrong PINs and the wait that follows them
-//   qr-log.jsonl   every QR and every change, sealed: opened with the PIN
+//   repeat.json    the bills that had a QR in the last 62 days (RepeatIndex)
+//   qr-log-<yyyy-MM>.jsonl  every QR and every change, one file a month,
+//                  sealed: opened with the PIN
 // Before a PIN is set (version 0.2 and new PCs), the accounts are in this
 // user's config.json and the program says that they are not locked.
 static class Vault
@@ -19,6 +21,8 @@ static class Vault
     static string AccountsFile => Path.Combine(Dir, "accounts.json");
     static string TriesFile => Path.Combine(Dir, "tries.json");
     public static string LogFile => Path.Combine(Dir, "qr-log.jsonl");
+    // Bill numbers and amounts of the last QRs, not sealed: read at every QR, without the PIN.
+    public static string RepeatFile => Path.Combine(Dir, "repeat.json");
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -93,7 +97,8 @@ static class Vault
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         foreach (var f in new[] { LockFile, AccountsFile, TriesFile })
             if (File.Exists(f)) File.Delete(f);
-        if (File.Exists(LogFile)) File.Move(LogFile, Path.Combine(Dir, "qr-log-" + stamp + ".closed.jsonl"));
+        foreach (var f in ChainLog.Files(LogFile))
+            File.Move(f.File, Path.Combine(Dir, "qr-log" + (f.Month != "" ? "-" + f.Month : "") + "-" + stamp + ".closed.jsonl"));
     }
 
     // ---- wrong PINs: 5 tries, then a wait that doubles ----

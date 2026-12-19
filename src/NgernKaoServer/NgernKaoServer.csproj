@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- NgernKaoServer: on the owner's PC. Keeps the receiving accounts, pairs
+  <!-- NgernKaoServer: on the owner's PC, as a Windows service and a tray icon. Keeps the receiving accounts, pairs
        the cashier PCs and their tablets, makes every QR and keeps the log.
        The owner's pages open only on this PC (http://localhost:8766). -->
   <PropertyGroup>
@@ -24,6 +24,9 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Runs as the Windows service "NgernKaoServer" (Setup installs it). -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <ProjectReference Include="..\NgernKao.ServerCore\NgernKao.ServerCore.csproj" />
     <ProjectReference Include="..\NgernKao.Desktop\NgernKao.Desktop.csproj" />
   </ItemGroup>

@@ -1,6 +1,6 @@
 namespace NgernKao;
 
-// NgernKao (เงินเข้า) for a shop with one PC: Ctrl+Alt+Q reads the total of
+// NgernKao (เงินเข้า) for a shop with one PC: the hotkey reads the total of
 // the Express cash-sale or billing-note screen, asks the cashier to confirm
 // it and pick the account, then shows a PromptPay QR for that amount. Never
 // automatic: one key press, one confirmation, and no QR when the amount read
@@ -25,6 +25,8 @@ sealed class TrayApp : ApplicationContext
 {
     readonly NotifyIcon tray;
     readonly HotkeyWindow hotkeys;
+    readonly ToolStripMenuItem qrItem;
+    readonly UpdateNotifier updates;
     Config cfg = Config.Load();
     bool busy;
     TabletServer? tablet;
@@ -34,22 +36,24 @@ sealed class TrayApp : ApplicationContext
     public TrayApp()
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("สร้าง QR จากยอดใน Express (Ctrl+Alt+Q)", null, async (_, _) => await MakeQr());
+        qrItem = new ToolStripMenuItem("", null, async (_, _) => await MakeQr());
+        menu.Items.Add(qrItem);
         menu.Items.Add("ตั้งค่า...", null, (_, _) => OpenSettings());
         menu.Items.Add("บันทึก QR (ใส่ PIN)...", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("ออกจากโปรแกรม", null, (_, _) => ExitThread());
         tray = new NotifyIcon { Icon = TrayKit.MakeIcon(Color.FromArgb(22, 163, 74)), ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => OpenSettings();
+        hotkeys = new HotkeyWindow(async () => await MakeQr(), cfg.Hotkey);
         UpdateTip();
 
-        hotkeys = new HotkeyWindow(async () => await MakeQr());
         if (!hotkeys.Registered)
-            tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด Ctrl+Alt+Q ไม่ได้ (โปรแกรมอื่นใช้อยู่) — คลิกขวาที่ไอคอนแล้วเลือกสร้าง QR แทน", ToolTipIcon.Warning);
+            tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด " + hotkeys.Combo + " ไม่ได้ (โปรแกรมอื่นใช้อยู่) — เปลี่ยนปุ่มลัดในตั้งค่า → ทั่วไป หรือคลิกขวาที่ไอคอนแล้วเลือกสร้าง QR", ToolTipIcon.Warning);
         else if (cfg.Accounts.Count > 0 && !Vault.IsLocked)
             tray.ShowBalloonTip(10000, AppInfo.ThaiName, "บัญชีรับเงินยังไม่ได้ล็อก — เปิดตั้งค่าแล้วตั้ง PIN 6 หลัก เพื่อไม่ให้ใครแก้บัญชีได้", ToolTipIcon.Warning);
         else
-            tray.ShowBalloonTip(3000, AppInfo.ThaiName, "พร้อมใช้งาน — เปิดบิลใน Express (ไม่อยู่ระหว่างแก้ไข) แล้วกด Ctrl+Alt+Q", ToolTipIcon.Info);
+            tray.ShowBalloonTip(3000, AppInfo.ThaiName, "พร้อมใช้งาน — เปิดบิลใน Express (ไม่อยู่ระหว่างแก้ไข) แล้วกด " + hotkeys.Combo, ToolTipIcon.Info);
+        updates = new UpdateNotifier(tray, () => cfg.CheckUpdates);
         Log.Write("started " + AppInfo.Version + " (" + Environment.ProcessPath + ")");
         StartTablet();
         if (!cfg.IsSet) OpenSettings();
@@ -59,7 +63,8 @@ sealed class TrayApp : ApplicationContext
     void UpdateTip()
     {
         var v = Vault.Read(cfg);
-        var tip = AppInfo.ThaiName + " " + AppInfo.Version + " (Ctrl+Alt+Q)" + (v.Fingerprint != "" ? " · รหัสชุดบัญชี " + v.Fingerprint : v.Locked ? "" : " · ยังไม่ล็อกบัญชี");
+        qrItem.Text = "สร้าง QR จากยอดใน Express (" + hotkeys.Combo + ")" + (hotkeys.Registered ? "" : " — ปุ่มลัดใช้ไม่ได้");
+        var tip = AppInfo.ThaiName + " " + AppInfo.Version + " (" + hotkeys.Combo + ")" + (v.Fingerprint != "" ? " · รหัสชุดบัญชี " + v.Fingerprint : v.Locked ? "" : " · ยังไม่ล็อกบัญชี");
         tray.Text = tip.Length > 63 ? tip[..63] : tip;
     }
 
@@ -107,6 +112,8 @@ sealed class TrayApp : ApplicationContext
             using var f = new SettingsForm(Config.Load());
             f.ShowDialog();
             cfg = Config.Load();
+            if (cfg.Hotkey != hotkeys.Combo && !hotkeys.Set(cfg.Hotkey))
+                tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด " + cfg.Hotkey + " ไม่ได้ (โปรแกรมอื่นใช้อยู่) — เลือกปุ่มอื่นในตั้งค่า → ทั่วไป", ToolTipIcon.Warning);
             StartTablet();
             UpdateTip();
         }
@@ -130,11 +137,11 @@ sealed class TrayApp : ApplicationContext
 
     async Task MakeQr()
     {
-        if (busy) { Log.Write("Ctrl+Alt+Q ignored: a window of this program is still open"); return; }
+        if (busy) { Log.Write("hotkey ignored: a window of this program is still open"); return; }
         busy = true;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string T() => clock.ElapsedMilliseconds + " ms";
-        Log.Write("Ctrl+Alt+Q · v" + AppInfo.Version + " · in front: " + Log.Foreground());
+        Log.Write(hotkeys.Combo + " · v" + AppInfo.Version + " · in front: " + Log.Foreground());
         try
         {
             cfg = Config.Load();
@@ -163,7 +170,10 @@ sealed class TrayApp : ApplicationContext
 
             Account acc;
             var warning = vault.Locked ? "" : "บัญชีรับเงินยังไม่ได้ล็อก — ให้เจ้าของตั้ง PIN ในหน้าตั้งค่า";
-            using (var confirm = new ConfirmForm(read, vault.Accounts, cfg.DefaultAccount, warning, vault.Fingerprint))
+            var repeats = RepeatIndex.Load(Vault.RepeatFile);
+            var seen = repeats.Of(read.DocNo);
+            if (seen.Count > 0) Log.Write("bill " + read.DocNo + " had " + seen.Count + " QR before");
+            using (var confirm = new ConfirmForm(read, vault.Accounts, cfg.DefaultAccount, warning, vault.Fingerprint, RepeatIndex.Warning(read.DocNo, seen)))
             {
                 confirm.Shown += (_, _) => Log.Write("confirm window shown " + T() + (Native.GetForegroundWindow() == confirm.Handle ? "" : " but NOT in front (in front: " + Log.Foreground() + ")"));
                 var answer = confirm.ShowDialog();
@@ -182,7 +192,15 @@ sealed class TrayApp : ApplicationContext
             var now = Vault.Read(cfg);
             if (now.Problem != "" || now.Fingerprint != vault.Fingerprint) { Ui.Message(now.Problem != "" ? now.Problem : "บัญชีรับเงินเปลี่ยนไประหว่างยืนยัน — กดใหม่อีกครั้ง"); return; }
             var payload = PromptPay.Payload(acc.PromptPayId, read.Amount);
-            try { Vault.Append(new { type = "qr", doc = read.DocNo, kind = read.Kind, amount = read.Amount, account = acc.Name, mask = acc.Masked }); }
+            int repeat = 0;
+            try
+            {
+                repeats = RepeatIndex.Load(Vault.RepeatFile); // another Windows user may have added one meanwhile
+                repeat = repeats.Add(read.DocNo, DateTime.Now, read.Amount, Environment.UserName);
+                repeats.Save(Vault.RepeatFile);
+            }
+            catch (Exception e) { Log.Write("repeat list not written: " + e.Message); }
+            try { Vault.Append(new { type = "qr", doc = read.DocNo, kind = read.Kind, amount = read.Amount, account = acc.Name, mask = acc.Masked, repeat }); }
             catch (Exception e) { Log.Write("qr log not written: " + e.Message); }
 
             var (bill, itemsWhy) = await TrayKit.Items(items, read);
@@ -228,6 +246,7 @@ sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         tablet?.Dispose();
+        updates.Dispose();
         hotkeys.Dispose();
         tray.Visible = false;
         tray.Dispose();

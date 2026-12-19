@@ -5,21 +5,55 @@ using System.Text.Json.Nodes;
 
 namespace NgernKao;
 
-// An append-only log, one JSON line per entry. Each line holds its number
-// and the SHA-256 of the line before it, so a line taken out or changed
-// shows when the log is read. With a public key each entry is sealed
-// (AES-256-GCM, the AES key wrapped with RSA-OAEP): the program writes
+// An append-only log, one JSON line per entry, in one file a month
+// (<name>-2026-12.jsonl beside <name>.jsonl, the single file of versions
+// before 0.5, which is kept and read first). Each line holds its number and
+// the SHA-256 of the line before it, across the files too, so a line taken
+// out or changed shows when the log is read. With a public key each entry is
+// sealed (AES-256-GCM, the AES key wrapped with RSA-OAEP): the program writes
 // without the PIN, only the PIN's private key reads. Several programs may
 // append at once: each append locks the file, reads its last line, writes.
 public sealed class ChainLog(string path, RSA? sealWith = null)
 {
+    // The name the files are made from: <dir>\<name>.jsonl
     public string Path { get; } = path;
+    public Func<DateTime> Clock { get; init; } = () => DateTime.Now;
 
     public sealed record Entry(long Seq, JsonNode? Data);
     public sealed record ReadResult(List<Entry> Entries, List<string> Problems, int Sealed);
+    public sealed record LogFile(string File, string Month); // Month "" = the file from before 0.5
 
     static readonly string Zero = new('0', 64);
     static readonly object writeGate = new(); // writers in this program; the file lock for other programs
+
+    public static string MonthFile(string path, string month)
+    {
+        var dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!;
+        return System.IO.Path.Combine(dir, System.IO.Path.GetFileNameWithoutExtension(path) + "-" + month + System.IO.Path.GetExtension(path));
+    }
+
+    public static string Month(DateTime t) => t.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Every file of the log, oldest first.
+    public static List<LogFile> Files(string path)
+    {
+        var full = System.IO.Path.GetFullPath(path);
+        var dir = System.IO.Path.GetDirectoryName(full)!;
+        var list = new List<LogFile>();
+        if (!Directory.Exists(dir)) return list;
+        if (File.Exists(full)) list.Add(new(full, ""));
+        var stem = System.IO.Path.GetFileNameWithoutExtension(full);
+        var ext = System.IO.Path.GetExtension(full);
+        var months = new List<LogFile>();
+        foreach (var f in Directory.GetFiles(dir, stem + "-*" + ext))
+        {
+            var name = System.IO.Path.GetFileName(f);
+            var m = name.Substring(stem.Length + 1, name.Length - stem.Length - 1 - ext.Length);
+            if (System.Text.RegularExpressions.Regex.IsMatch(m, @"^\d{4}-\d{2}$")) months.Add(new(f, m));
+        }
+        list.AddRange(months.OrderBy(x => x.Month, StringComparer.Ordinal));
+        return list;
+    }
 
     public void Append(object entry)
     {
@@ -30,8 +64,13 @@ public sealed class ChainLog(string path, RSA? sealWith = null)
         {
             try
             {
-                using var fs = new FileStream(Path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                var last = LastLine(fs);
+                // This month's file; a later one if the clock went back, so the chain stays in order.
+                var month = Month(Clock());
+                var latest = Files(Path).LastOrDefault(f => f.Month != "");
+                if (latest != null && string.CompareOrdinal(latest.Month, month) > 0) month = latest.Month;
+                var target = MonthFile(Path, month);
+                using var fs = new FileStream(target, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                var last = LastLine(fs) ?? LastBefore(Path, month);
                 long seq = 1;
                 string prev = Zero;
                 if (last != null)
@@ -65,6 +104,35 @@ public sealed class ChainLog(string path, RSA? sealWith = null)
         }
     }
 
+    // The last line of the files before a month (the chain goes on from it).
+    static string? LastBefore(string path, string month)
+    {
+        foreach (var f in Files(path).Where(f => string.CompareOrdinal(f.Month, month) < 0).Reverse())
+        {
+            using var fs = OpenRead(f.File);
+            if (LastLine(fs) is string l) return l;
+        }
+        return null;
+    }
+
+    // Like Read, and the file from before 0.5 (no month) is read too when the
+    // range reaches back to it.
+    public static ReadResult ReadMonths(string path, RSA? privateKey, string? from, string? to)
+    {
+        var files = Files(path);
+        bool old = from != null && files.Count > 0 && files[0].Month == "" && (files.Count == 1 || string.CompareOrdinal(files[1].Month, from) >= 0);
+        return Read(path, privateKey, old ? null : from, to);
+    }
+
+    static FileStream OpenRead(string file)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (IOException) when (attempt < 40) { Thread.Sleep(50); } // being written
+        }
+    }
+
     // The last complete line, or null for an empty file.
     static string? LastLine(FileStream fs)
     {
@@ -82,28 +150,33 @@ public sealed class ChainLog(string path, RSA? sealWith = null)
 
     static string Hash(string line) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(line))).ToLowerInvariant();
 
-    // Every entry, opened with the private key when the log is sealed (null:
-    // the entries stay closed but the chain is still checked).
-    public static ReadResult Read(string path, RSA? privateKey = null)
+    // The entries of the months from..to ("2026-11", both included; null =
+    // from the start / to the end), opened with the private key when the log
+    // is sealed (null: the entries stay closed but the chain is still
+    // checked). A range that starts after the first file goes on from the
+    // last line before it.
+    public static ReadResult Read(string path, RSA? privateKey = null, string? from = null, string? to = null)
     {
         var entries = new List<Entry>();
         var problems = new List<string>();
         int closed = 0;
-        if (!File.Exists(path)) return new(entries, problems, 0);
-        string[] lines = [];
-        for (int attempt = 0; ; attempt++)
+        var all = Files(path);
+        var files = all.Where(f => (from == null || (f.Month != "" && string.CompareOrdinal(f.Month, from) >= 0))
+                                && (to == null || string.CompareOrdinal(f.Month, to) <= 0)).ToList();
+        if (files.Count == 0) return new(entries, problems, 0);
+        var lines = new List<string>();
+        foreach (var f in files)
         {
-            try
-            {
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var r = new StreamReader(fs, Encoding.UTF8);
-                lines = r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-                break;
-            }
-            catch (IOException) when (attempt < 40) { Thread.Sleep(50); } // being written
+            using var fs = OpenRead(f.File);
+            using var r = new StreamReader(fs, Encoding.UTF8);
+            lines.AddRange(r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries));
         }
         long expect = 1;
         string prev = Zero;
+        if (all.IndexOf(files[0]) > 0 && LastBefore(path, files[0].Month) is string before)
+        {
+            try { expect = JsonNode.Parse(before)!["seq"]!.GetValue<long>() + 1; prev = Hash(before); } catch { }
+        }
         foreach (var raw in lines)
         {
             var line = raw.TrimEnd('\r');

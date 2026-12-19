@@ -21,6 +21,19 @@ public sealed class ServerOptions
     // Draws a QR as SVG (QRCoder in the program; anything in tests).
     public required Func<string, string> QrSvg { get; init; }
     public string Version { get; init; } = "";
+    // The daily backup and the daily look for a new release (off in tests).
+    public bool Background { get; init; } = true;
+    // E.g. run as a Windows service.
+    public Action<WebApplicationBuilder>? Configure { get; init; }
+}
+
+// What the background jobs found, for the admin page.
+public sealed class ServerStatus
+{
+    public CopyResult? Copy;
+    public string BackupError = "";
+    public UpdateCheck.Release? Update;
+    public DateTime UpdateChecked;
 }
 
 // NgernKaoServer: the receiving accounts, the cashier PCs and their tablets,
@@ -36,9 +49,40 @@ public static class ServerApp
         b.Logging.ClearProviders();
         b.WebHost.UseUrls(o.Urls ?? "http://0.0.0.0:" + Store.DefaultPort);
         b.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 1 << 20);
+        o.Configure?.Invoke(b);
         var app = b.Build();
-        Map(app, new Store(o.DataFolder), new TabletHub(), o);
+        var store = new Store(o.DataFolder);
+        var status = new ServerStatus();
+        Map(app, store, new TabletHub(), o, status);
+        if (o.Background)
+            app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() => Jobs(store, o, status, app.Lifetime.ApplicationStopping)));
         return app;
+    }
+
+    // Every half hour: today's backup if there is none yet, its copy in the
+    // owner's folder, and once a day a look for a new release.
+    static async Task Jobs(Store store, ServerOptions o, ServerStatus st, CancellationToken stop)
+    {
+        try { await Task.Delay(TimeSpan.FromSeconds(30), stop); } catch { return; }
+        while (!stop.IsCancellationRequested)
+        {
+            try { DailyBackup(store, st); } catch (Exception e) { st.BackupError = e.Message; }
+            if (store.Read(d => d.Settings.CheckUpdates) && DateTime.Now - st.UpdateChecked > TimeSpan.FromHours(20))
+            {
+                var r = await UpdateCheck.Latest(stop);
+                if (r != null) { st.Update = r; st.UpdateChecked = DateTime.Now; }
+                else st.UpdateChecked = DateTime.Now.AddHours(-18); // offline: again in two hours
+            }
+            try { await Task.Delay(TimeSpan.FromMinutes(30), stop); } catch { return; }
+        }
+    }
+
+    public static void DailyBackup(Store store, ServerStatus st)
+    {
+        var dir = Backup.Dir(store.Folder);
+        if (!Backup.MadeToday(dir)) { Backup.Make(store); st.BackupError = ""; }
+        var dest = store.Read(d => d.Settings.BackupFolder);
+        if (dest != "") st.Copy = Backup.Sync(dir, dest) ?? st.Copy;
     }
 
     // ---- small helpers ----
@@ -68,7 +112,7 @@ public static class ServerApp
     static string Shop(ServerData d) =>
         d.Settings.ShopName != "" ? d.Settings.ShopName : d.Accounts.FirstOrDefault(a => a.Enabled)?.Name ?? "เงินเข้า";
 
-    static void Map(WebApplication app, Store store, TabletHub hub, ServerOptions o)
+    static void Map(WebApplication app, Store store, TabletHub hub, ServerOptions o, ServerStatus status)
     {
         var sessions = new ConcurrentDictionary<string, DateTime>();
         var pairCodes = new ConcurrentDictionary<string, DateTime>();
@@ -76,6 +120,22 @@ public static class ServerApp
         DateTime pairFailsSince = DateTime.UtcNow;
         int pinFails = 0;
         DateTime pinWaitUntil = DateTime.MinValue;
+
+        // The QRs of each bill in the last two months, for the repeat warning.
+        var repeats = new RepeatIndex();
+        void LoadRepeats()
+        {
+            var x = new RepeatIndex();
+            var since = DateTime.Now.AddDays(-RepeatIndex.KeepDays);
+            foreach (var e in ChainLog.ReadMonths(store.Log.Path, null, ChainLog.Month(since), null).Entries)
+            {
+                if (e.Data is not JsonObject d || d["type"]?.ToString() != "qr") continue;
+                if (!DateTime.TryParseExact(d["at"]?.ToString(), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) || at < since) continue;
+                x.Add(d["doc"]?.ToString(), at, d["amount"]?.GetValue<decimal>() ?? 0, d["deviceName"]?.ToString() ?? "");
+            }
+            repeats = x;
+        }
+        LoadRepeats();
 
         void Log(string type, object data, HttpContext? c = null)
         {
@@ -182,7 +242,14 @@ public static class ServerApp
         app.MapGet("/admin/api/data", (HttpContext c) => store.Read(d => Results.Json(new
         {
             version = o.Version,
-            settings = new { d.Settings.Port, d.Settings.MaxAmount, d.Settings.ShopName },
+            settings = new { d.Settings.Port, d.Settings.MaxAmount, d.Settings.ShopName, d.Settings.BackupFolder, d.Settings.CheckUpdates },
+            backup = new
+            {
+                folder = Backup.Dir(store.Folder),
+                files = Backup.List(Backup.Dir(store.Folder)).Take(10),
+                copy = status.Copy, error = status.BackupError,
+            },
+            update = d.Settings.CheckUpdates && status.Update != null && UpdateCheck.IsNewer(status.Update.Version, o.Version) ? status.Update : null,
             accounts = d.Accounts.Select(a => new { a.Id, a.Name, a.Detail, a.PromptPayId, a.Enabled, mask = Mask(a.PromptPayId) }),
             devices = d.Devices.Where(x => !x.Revoked).Select(x => new
             {
@@ -340,13 +407,69 @@ public static class ServerApp
             if (r == null) return Error(400, "ข้อมูลไม่ครบ");
             if (r.MaxAmount <= 0 || r.MaxAmount > PromptPay.MaxAmount) return Error(400, "เพดานยอดต้องมากกว่า 0 และไม่เกิน " + Money.Baht(PromptPay.MaxAmount));
             if (r.Port is < 1024 or > 65535) return Error(400, "พอร์ตต้องอยู่ระหว่าง 1024–65535");
+            var folder = (r.BackupFolder ?? "").Trim().Trim('"');
+            if (folder != "" && !Path.IsPathFullyQualified(folder)) return Error(400, "โฟลเดอร์สำรองต้องเป็นที่อยู่เต็ม เช่น E:\\สำรองเงินเข้า หรือ \\\\NAS\\backup\\ngernkao");
+            if (folder != "" && Path.GetFullPath(folder).StartsWith(Path.GetFullPath(store.Folder), StringComparison.OrdinalIgnoreCase))
+                return Error(400, "โฟลเดอร์สำรองต้องอยู่นอกโฟลเดอร์ข้อมูลของโปรแกรม");
+            bool moved = false;
             store.Write(d =>
             {
                 d.Settings.MaxAmount = r.MaxAmount;
                 d.Settings.ShopName = (r.ShopName ?? "").Trim();
+                moved = d.Settings.Port != r.Port;
                 d.Settings.Port = r.Port;
+                d.Settings.BackupFolder = folder;
+                d.Settings.CheckUpdates = r.CheckUpdates;
             });
-            Log("settings-changed", new { r.MaxAmount, r.ShopName, r.Port });
+            Log("settings-changed", new { r.MaxAmount, r.ShopName, r.Port, backupFolder = folder, r.CheckUpdates });
+            // The owner's folder is tried at once, so a wrong one shows now rather than tomorrow.
+            CopyResult? copy = null;
+            if (folder != "")
+            {
+                var dir = Backup.Dir(store.Folder);
+                var zip = Backup.List(dir).FirstOrDefault() is { } f ? Path.Combine(dir, f.Name) : Backup.Make(store);
+                status.Copy = copy = Backup.CopyTo(zip, folder);
+            }
+            return Results.Json(new { copy, moved });
+        });
+
+        app.MapPost("/admin/api/backup", () =>
+        {
+            string zip;
+            try { zip = Backup.Make(store); status.BackupError = ""; }
+            catch (Exception e) { status.BackupError = e.Message; return Error(500, "สำรองข้อมูลไม่ได้: " + e.Message); }
+            var folder = store.Read(d => d.Settings.BackupFolder);
+            if (folder != "") status.Copy = Backup.CopyTo(zip, folder);
+            return Results.Json(new { name = Path.GetFileName(zip), copy = folder != "" ? status.Copy : null });
+        });
+
+        app.MapGet("/admin/api/backup/{name}", (string name) =>
+        {
+            var f = Path.Combine(Backup.Dir(store.Folder), name);
+            if (!Backup.ValidName(name) || !File.Exists(f)) return Error(404, "ไม่พบไฟล์สำรอง");
+            return Results.File(File.ReadAllBytes(f), "application/zip", name);
+        });
+
+        // The zip itself is the body; the PIN again, since this replaces everything.
+        app.MapPost("/admin/api/restore", async (HttpContext c) =>
+        {
+            if (!Store.CheckPin(store.Read(d => d.Settings), c.Request.Headers["X-NgernKao-Pin"].ToString()))
+            {
+                Log("admin-login-failed", new { });
+                return Error(403, "PIN ไม่ถูกต้อง");
+            }
+            var size = c.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (size is { IsReadOnly: false }) size.MaxRequestBodySize = 1L << 30;
+            using var ms = new MemoryStream();
+            await c.Request.Body.CopyToAsync(ms);
+            if (ms.Length == 0) return Error(400, "ไม่มีไฟล์");
+            ms.Position = 0;
+            var before = store.Read(d => d.Devices.Select(x => x.Id).ToList());
+            var why = Backup.Restore(store, ms);
+            if (why != null) return Error(400, why);
+            foreach (var id in before) hub.Drop(id);
+            LoadRepeats();
+            Log("backup-restored", new { file = Uri.UnescapeDataString(c.Request.Headers["X-NgernKao-File"].ToString()) });
             return Results.Ok();
         });
 
@@ -419,9 +542,10 @@ public static class ServerApp
             if (dev == null) return Error(401, "เครื่องนี้ยังไม่ได้จับคู่กับเครื่องเจ้าของ หรือถูกยกเลิกแล้ว");
             var v = c.Request.Headers["X-NgernKao-Version"].ToString();
             if (v != "") store.Touch(_ => dev.Version = v);
+            var seen = repeats.Of(c.Request.Query["doc"]).Select(h => new Api.SeenView(h.At, h.Amount, h.Where)).ToList();
             return store.Read(d => Results.Json(new Api.InfoResponse(dev.Id, dev.Name,
                 Usable(d, dev).Select(a => new Api.AccountView(a.Id, a.Name, a.Detail, Mask(a.PromptPayId))).ToList(),
-                dev.DefaultAccountId, dev.TabletOnly, d.Settings.MaxAmount, hub.Count(dev.Id), Shop(d)), Web));
+                dev.DefaultAccountId, dev.TabletOnly, d.Settings.MaxAmount, hub.Count(dev.Id), Shop(d), seen), Web));
         });
 
         app.MapPost("/api/qr", async (HttpContext c) =>
@@ -439,14 +563,15 @@ public static class ServerApp
             var note = Cut(r.Note, 60);
             var payload = PromptPay.Payload(acc.PromptPayId, r.Amount);
             var qrId = Store.NewId("q");
+            int repeat = repeats.Add(doc, DateTime.Now, r.Amount, dev.Name);
             Log("qr", new
             {
                 id = qrId, device = dev.Id, deviceName = dev.Name, user = Cut(r.User, 60), machine = Cut(r.Machine, 60),
-                doc, amount = r.Amount, account = acc.Id, accountName = acc.Name, mask = Mask(acc.PromptPayId), tabletOnly = dev.TabletOnly,
+                doc, amount = r.Amount, account = acc.Id, accountName = acc.Name, mask = Mask(acc.PromptPayId), tabletOnly = dev.TabletOnly, repeat,
             });
             var bill = r.Bill != null && r.Bill.Net == r.Amount ? Api.FromDto(r.Bill) : null;
             hub.Show(dev.Id, TabletScreen.Qr(acc.Name, acc.Detail, r.Amount, note, o.QrSvg(payload), bill));
-            return Results.Json(new Api.QrResponse(qrId, dev.TabletOnly ? null : payload, r.Amount, acc.Name, acc.Detail, dev.TabletOnly, hub.Count(dev.Id)), Web);
+            return Results.Json(new Api.QrResponse(qrId, dev.TabletOnly ? null : payload, r.Amount, acc.Name, acc.Detail, dev.TabletOnly, hub.Count(dev.Id), repeat), Web);
         });
 
         app.MapPost("/api/qr/{id}/close", (string id, HttpContext c) =>
@@ -517,6 +642,7 @@ public static class ServerApp
         "tablet-added" or "tablet-removed" => "แท็บเล็ต",
         "settings-changed" => "ตั้งค่า",
         "admin-pin-set" or "admin-pin-changed" or "admin-login-failed" => "PIN",
+        "backup-restored" => "กู้คืน",
         _ => t,
     };
 
@@ -525,8 +651,9 @@ public static class ServerApp
     // The log between two dates (yyyy-MM-dd, both included), with the chain's problems.
     static (List<LogRow> Rows, List<string> Problems, int Total) LogRows(Store store, string? from, string? to)
     {
-        var r = ChainLog.Read(store.Log.Path);
         string f = string.IsNullOrEmpty(from) ? "0000" : from, t = string.IsNullOrEmpty(to) ? "9999" : to + " 99";
+        // Only the months asked for: a shop's log grows by thousands of lines a month.
+        var r = ChainLog.ReadMonths(store.Log.Path, null, f.Length >= 7 ? f[..7] : null, t.Length >= 7 && t != "9999" ? t[..7] : null);
         var rows = new List<LogRow>();
         foreach (var e in r.Entries)
         {
@@ -539,7 +666,11 @@ public static class ServerApp
             string B(string k) => d["before"]?[k]?.ToString() ?? "";
             var detail = type switch
             {
-                "qr" => d["tabletOnly"]?.GetValue<bool>() == true ? "สแกนจากแท็บเล็ตเท่านั้น" : "",
+                "qr" => string.Join(" · ", new[]
+                {
+                    d["repeat"] is JsonNode n && n.GetValue<int>() > 1 ? "⚠ QR ซ้ำบิลเดิม ครั้งที่ " + n.GetValue<int>() : "",
+                    d["tabletOnly"]?.GetValue<bool>() == true ? "สแกนจากแท็บเล็ตเท่านั้น" : "",
+                }.Where(x => x != "")),
                 "account-added" => "เพิ่มบัญชี " + S("name") + " " + S("mask") + (S("enabled") == "false" ? " (ปิด)" : ""),
                 "account-changed" => "แก้บัญชี " + S("name") + " " + S("mask") + (S("enabled") == "false" ? " (ปิด)" : "") + " — เดิม " + B("name") + " " + B("mask") + (B("enabled") == "false" ? " (ปิด)" : ""),
                 "account-removed" => "ลบบัญชี " + S("name") + " " + S("mask"),
@@ -548,7 +679,9 @@ public static class ServerApp
                 "device-revoked" => "ยกเลิกเครื่อง " + S("name"),
                 "tablet-added" => "เพิ่มแท็บเล็ต " + S("name"),
                 "tablet-removed" => "เอาแท็บเล็ตออก",
-                "settings-changed" => "ตั้งค่า: เพดาน " + S("maxAmount") + " · ชื่อร้าน " + S("shopName") + " · พอร์ต " + S("port"),
+                "settings-changed" => "ตั้งค่า: เพดาน " + S("maxAmount") + " · ชื่อร้าน " + S("shopName") + " · พอร์ต " + S("port") +
+                                      (S("backupFolder") != "" ? " · สำรองไปที่ " + S("backupFolder") : ""),
+                "backup-restored" => "กู้คืนข้อมูลจากไฟล์สำรอง " + S("file"),
                 "admin-pin-set" => "ตั้ง PIN ผู้ดูแล",
                 "admin-pin-changed" => "เปลี่ยน PIN ผู้ดูแล",
                 "admin-login-failed" => "ใส่ PIN ผู้ดูแลผิด",

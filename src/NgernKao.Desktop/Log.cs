@@ -2,7 +2,7 @@ using System.Text;
 
 namespace NgernKao;
 
-// ngernkao.log beside config.json: one line per step of each Ctrl+Alt+Q, so
+// ngernkao.log beside config.json: one line per step of each hotkey press, so
 // a press that "showed nothing" can be traced afterwards. What happened and
 // how long it took; no PromptPay IDs. Kept under 512 KB (the older half goes
 // to <name>.old.log).
@@ -11,7 +11,10 @@ public static class Log
     const long MaxBytes = 512 * 1024;
     static readonly object gate = new();
 
-    public static string FilePath => Path.Combine(AppInfo.DataDir, AppInfo.Name.ToLowerInvariant() + ".log");
+    // Another folder than DataDir (the server running as a Windows service writes in its data folder).
+    public static string? Folder { get; set; }
+
+    public static string FilePath => Path.Combine(Folder ?? AppInfo.DataDir, AppInfo.Name.ToLowerInvariant() + ".log");
 
     public static void Write(string line)
     {

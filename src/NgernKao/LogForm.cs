@@ -32,10 +32,20 @@ sealed class LogForm : Form
         return key;
     }
 
-    public LogForm(RSA key)
+    readonly RSA key;
+    string loaded = "";
+
+    // The months from..to only: each entry is opened with the PIN's key, which takes a while for a long log.
+    void LoadMonths(DateTime from, DateTime to)
     {
-        var r = ChainLog.Read(Vault.LogFile, key);
-        problems = r.Problems;
+        string fm = ChainLog.Month(from), tm = ChainLog.Month(to);
+        if (string.CompareOrdinal(fm, tm) > 0) (fm, tm) = (tm, fm);
+        if (loaded == fm + tm) return;
+        loaded = fm + tm;
+        all.Clear();
+        problems.Clear();
+        var r = ChainLog.ReadMonths(Vault.LogFile, key, fm, tm);
+        problems.AddRange(r.Problems);
         foreach (var e in r.Entries)
         {
             if (e.Data is not JsonObject d) { all.Add(new(e.Seq, "", "(เปิดไม่ได้)", "", "", null, "", "")); continue; }
@@ -44,13 +54,20 @@ sealed class LogForm : Form
             decimal? amount = type == "qr" && d["amount"] is JsonNode a ? a.GetValue<decimal>() : null;
             var detail = type switch
             {
-                "qr" => S("mask"),
+                "qr" => S("mask") + (d["repeat"] is JsonNode n && n.GetValue<int>() > 1 ? " · ⚠ QR ซ้ำบิลเดิม ครั้งที่ " + n.GetValue<int>() : ""),
                 "accounts-changed" => "เดิม: " + Names(d["before"]) + " → ใหม่: " + Names(d["after"]),
                 "locked" => Names(d["accounts"]),
                 _ => "",
             };
             all.Add(new(e.Seq, S("at"), TypeName(type), S("user") + (S("machine") != "" ? "@" + S("machine") : ""), S("doc"), amount, S("account"), detail));
         }
+    }
+
+    public LogForm(RSA key)
+    {
+        this.key = key;
+        problems = [];
+        LoadMonths(DateTime.Today, DateTime.Today);
 
         Text = AppInfo.Title + " — บันทึก QR";
         Place(this);
@@ -84,13 +101,15 @@ sealed class LogForm : Form
         }
         void Fill()
         {
+            Cursor = Cursors.WaitCursor;
+            try { LoadMonths(from.Value, to.Value); } finally { Cursor = Cursors.Default; }
             var rows = Shown();
             grid.Rows.Clear();
             foreach (var x in rows) grid.Rows.Add(x.Seq, x.At, x.Type, x.User, x.Doc, x.Amount is { } a ? Money.Baht(a) : "", x.Account, x.Detail);
             var qrs = rows.Where(x => x.Type == "QR").ToList();
             var by = string.Join(" · ", qrs.GroupBy(x => x.Account).Select(g => g.Key + " " + g.Count() + " ใบ " + Money.Baht(g.Sum(x => x.Amount ?? 0)) + " บาท"));
             state.ForeColor = problems.Count > 0 ? Red : Color.Black;
-            state.Text = (problems.Count > 0 ? "⚠ บันทึกถูกแก้ไขหรือหายบางส่วน: " + string.Join(" · ", problems) : "✓ บันทึกต่อกันครบ ไม่มีการแก้ไข (" + all.Count + " รายการ)") +
+            state.Text = (problems.Count > 0 ? "⚠ บันทึกถูกแก้ไขหรือหายบางส่วน: " + string.Join(" · ", problems) : "✓ บันทึกต่อกันครบ ไม่มีการแก้ไข (" + all.Count + " รายการในเดือนที่เลือก)") +
                          "\nQR " + qrs.Count + " ใบ รวม " + Money.Baht(qrs.Sum(x => x.Amount ?? 0)) + " บาท" + (by != "" ? " — " + by : "") + " · เทียบกับเงินเข้าในแอปธนาคาร";
         }
         from.ValueChanged += (_, _) => Fill();

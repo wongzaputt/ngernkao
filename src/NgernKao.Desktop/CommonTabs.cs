@@ -9,7 +9,8 @@ public sealed class CommonTabs
 {
     readonly TextBox folder;
     readonly CheckBox items, cust;
-    readonly ComboBox screens, printers, paper;
+    readonly ComboBox screens, printers, paper, hotkey;
+    readonly CheckBox updates;
     readonly TextBox footer;
     readonly List<Screen> extra;
 
@@ -124,7 +125,11 @@ public sealed class CommonTabs
 
         // ---- general ----
         var pGen = Page("ทั่วไป");
-        var logBtn = new Button { Text = "เปิดโฟลเดอร์การตั้งค่าและ log", Bounds = new Rectangle(L, S(150), S(300), S(36)) };
+        var logBtn = new Button { Text = "เปิดโฟลเดอร์การตั้งค่าและ log", Bounds = new Rectangle(L, S(232), S(300), S(36)) };
+        hotkey = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Bounds = new Rectangle(S(190), S(52), S(200), S(30)) };
+        hotkey.Items.AddRange(HotkeyWindow.Choices);
+        hotkey.SelectedIndex = Math.Max(0, Array.IndexOf(HotkeyWindow.Choices, cfg.Hotkey));
+        updates = new CheckBox { Text = "แจ้งเมื่อมีรุ่นใหม่ (ดูที่ GitHub วันละครั้ง ไม่ดาวน์โหลดหรือติดตั้งเอง)", Checked = cfg.CheckUpdates, Bounds = new Rectangle(L, S(158), W, S(30)) };
         logBtn.Click += (_, _) =>
         {
             try { Directory.CreateDirectory(AppInfo.DataDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + AppInfo.DataDir + "\"")?.Dispose(); }
@@ -133,10 +138,12 @@ public sealed class CommonTabs
         pGen.Controls.AddRange([
             new Label { Text = Autostart.IsOn ? "✓ เปิดโปรแกรมเองเมื่อเข้า Windows (ตั้งโดยตัวติดตั้ง)" : "ไม่ได้ตั้งให้เปิดเองเมื่อเข้า Windows — ติดตั้งใหม่ด้วย NgernKao-Setup แล้วเลือก \"เปิดเองเมื่อเข้า Windows\"",
                         ForeColor = Autostart.IsOn ? Green : Color.FromArgb(180, 83, 9), Bounds = new Rectangle(L, S(14), W, S(30)) },
-            Hint("ปุ่มลัดสร้าง QR: Ctrl+Alt+Q ที่หน้าขายเงินสด ขายเงินเชื่อ หรือใบวางบิลของ Express (บันทึกหรือกด ESC ออกจากการแก้ไขก่อน)\n" +
-                 "ถ้า Express รันแบบ Run as administrator โปรแกรมนี้ต้องรันแบบ administrator ด้วย", S(50), S(60)),
-            Hint("การตั้งค่าเก็บที่ " + LocalSettings.FilePath, S(116), S(26)), logBtn,
-            Hint(AppInfo.Title + " · โอเพนซอร์ส MIT" + (generalNote != "" ? "\n" + generalNote : ""), S(200), S(80))]);
+            new Label { Text = "ปุ่มลัดสร้าง QR", Bounds = new Rectangle(L, S(52), S(170), S(30)), TextAlign = ContentAlignment.MiddleLeft }, hotkey,
+            Hint("กดที่หน้าขายเงินสด ขายเงินเชื่อ หรือใบวางบิลของ Express (บันทึกหรือกด ESC ออกจากการแก้ไขก่อน) · เปลี่ยนได้ถ้าชนกับโปรแกรมอื่น\n" +
+                 "ถ้า Express รันแบบ Run as administrator โปรแกรมนี้ต้องรันแบบ administrator ด้วย", S(88), S(60)),
+            updates,
+            Hint("การตั้งค่าเก็บที่ " + LocalSettings.FilePath, S(198), S(26)), logBtn,
+            Hint(AppInfo.Title + " · โอเพนซอร์ส MIT" + (generalNote != "" ? "\n" + generalNote : ""), S(280), S(80))]);
     }
 
     public string Folder => folder.Text.Trim().Trim('"');
@@ -162,5 +169,7 @@ public sealed class CommonTabs
         cfg.PrinterName = printers.SelectedIndex > 0 ? (string)printers.SelectedItem! : "";
         cfg.PaperWidth = paper.SelectedIndex == 1 ? 58 : 80;
         cfg.SlipFooter = footer.Text.Trim();
+        cfg.Hotkey = (string)hotkey.SelectedItem!;
+        cfg.CheckUpdates = updates.Checked;
     }
 }

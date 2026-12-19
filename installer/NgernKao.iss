@@ -61,7 +61,7 @@ Name: "server";        Description: "NgernKaoServer — เครื่องเ
 Name: "server\client"; Description: "NgernKaoClient ในเครื่องเจ้าของ (เครื่องเจ้าของขายของใน Express ด้วย)";        Types: ownersell; Flags: dontinheritcheck
 
 [Tasks]
-Name: "autostart";   Description: "เปิดโปรแกรมเองเมื่อเข้า Windows (ทุก user ในเครื่องนี้)"
+Name: "autostart";   Description: "เปิดโปรแกรมเองเมื่อเข้า Windows (ทุก user ในเครื่องนี้) — เครื่องเจ้าของ: ไอคอนในถาด ส่วนบริการทำงานเองเสมอ"
 Name: "desktopicon"; Description: "สร้างไอคอนบน Desktop"; Flags: unchecked
 Name: "tabletport";  Description: "เปิดพอร์ต 8765 ใน Windows Firewall สำหรับแท็บเล็ตจอลูกค้า"; Components: single; Flags: unchecked
 Name: "serverport";  Description: "เปิดพอร์ต 8766 ใน Windows Firewall ให้เครื่องแคชเชียร์และแท็บเล็ตเชื่อมต่อได้"; Components: server
@@ -104,11 +104,22 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NgernKaoServer"" dir=in action=allow protocol=TCP localport=8766 profile=private,domain program=""{app}\NgernKaoServer.exe"""; Flags: runhidden waituntilterminated; Components: server; Tasks: serverport; StatusMsg: "เปิดพอร์ต 8766 ใน Windows Firewall..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NgernKao tablet"""; Flags: runhidden waituntilterminated; Components: single; Tasks: tabletport
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NgernKao tablet"" dir=in action=allow protocol=TCP localport=8765 profile=private,domain program=""{app}\NgernKao.exe"""; Flags: runhidden waituntilterminated; Components: single; Tasks: tabletport; StatusMsg: "เปิดพอร์ต 8765 ใน Windows Firewall..."
-Filename: "{app}\NgernKaoServer.exe"; Description: "เปิด NgernKaoServer (หน้าผู้ดูแลจะเปิดในเบราว์เซอร์)"; Components: server; Flags: postinstall nowait skipifsilent runasoriginaluser
+; The server as the Windows service "NgernKaoServer": it runs from the moment Windows starts, before anyone
+; logs in, and Windows starts it again if it stops. "create" fails on an update; "config" then sets the path.
+Filename: "{sys}\sc.exe"; Parameters: "create NgernKaoServer binPath= ""\""{app}\NgernKaoServer.exe\"" --service"" start= auto DisplayName= ""NgernKao Server"""; Flags: runhidden waituntilterminated; Components: server; StatusMsg: "ติดตั้งบริการ NgernKaoServer..."
+Filename: "{sys}\sc.exe"; Parameters: "config NgernKaoServer binPath= ""\""{app}\NgernKaoServer.exe\"" --service"" start= auto"; Flags: runhidden waituntilterminated; Components: server
+Filename: "{sys}\sc.exe"; Parameters: "description NgernKaoServer ""NgernKao: PromptPay QR codes for the cashier PCs and tablets of this shop (https://github.com/wongzaputt/ngernkao)"""; Flags: runhidden waituntilterminated; Components: server
+Filename: "{sys}\sc.exe"; Parameters: "failure NgernKaoServer reset= 86400 actions= restart/5000/restart/10000/restart/60000"; Flags: runhidden waituntilterminated; Components: server
+Filename: "{sys}\sc.exe"; Parameters: "start NgernKaoServer"; Flags: runhidden waituntilterminated; Components: server; StatusMsg: "เริ่มบริการ NgernKaoServer..."
+; This PC is no longer the owner's PC.
+Filename: "{sys}\sc.exe"; Parameters: "delete NgernKaoServer"; Flags: runhidden waituntilterminated; Components: not server
+Filename: "{app}\NgernKaoServer.exe"; Description: "เปิดไอคอน NgernKaoServer (หน้าผู้ดูแลจะเปิดในเบราว์เซอร์เมื่อติดตั้งครั้งแรก)"; Components: server; Flags: postinstall nowait skipifsilent runasoriginaluser
 Filename: "{app}\NgernKaoClient.exe"; Description: "เปิด NgernKaoClient";                                  Components: client or server\client; Flags: postinstall nowait skipifsilent runasoriginaluser
 Filename: "{app}\NgernKao.exe";       Description: "เปิด NgernKao";                                        Components: single; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
+Filename: "{sys}\net.exe"; Parameters: "stop NgernKaoServer";    Flags: runhidden; RunOnceId: "StopService"
+Filename: "{sys}\sc.exe";  Parameters: "delete NgernKaoServer"; Flags: runhidden; RunOnceId: "DeleteService"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NgernKao.exe";       Flags: runhidden; RunOnceId: "KillNgernKao"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NgernKaoClient.exe"; Flags: runhidden; RunOnceId: "KillClient"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NgernKaoServer.exe"; Flags: runhidden; RunOnceId: "KillServer"
@@ -120,14 +131,24 @@ SelectComponentsLabel2=เลือกว่าเครื่องนี้เ
 ComponentsDiskSpaceMBLabel=
 
 [Code]
-// A cashier PC and the one-PC program use the same hotkey (Ctrl+Alt+Q): never both.
+// The service and every copy of the program are stopped before their exe is replaced.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\net.exe'), 'stop NgernKaoServer', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM NgernKaoServer.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// A cashier PC and the one-PC program would both make QRs from the same Express screen: never both.
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
   if (CurPageID = wpSelectComponents) and WizardIsComponentSelected('single') and
      (WizardIsComponentSelected('client') or WizardIsComponentSelected('server\client')) then
   begin
-    MsgBox('เลือก NgernKao (เครื่องเดียว) คู่กับ NgernKaoClient ในเครื่องเดียวกันไม่ได้ เพราะใช้ปุ่ม Ctrl+Alt+Q เดียวกัน', mbError, MB_OK);
+    MsgBox('เลือก NgernKao (เครื่องเดียว) คู่กับ NgernKaoClient ในเครื่องเดียวกันไม่ได้ — เลือกอย่างใดอย่างหนึ่ง', mbError, MB_OK);
     Result := False;
   end;
 end;

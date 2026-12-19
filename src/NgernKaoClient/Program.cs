@@ -2,7 +2,7 @@ using static NgernKao.Ui;
 
 namespace NgernKao.Client;
 
-// NgernKaoClient: Ctrl+Alt+Q reads the total of the Express screen, asks the
+// NgernKaoClient: the hotkey (Ctrl+Alt+Q) reads the total of the Express screen, asks the
 // cashier to confirm it and pick an account the owner allows this PC, then
 // asks NgernKaoServer (on the owner's PC) for the QR. This PC never holds a
 // PromptPay ID, and cannot make a QR when the owner's PC does not answer.
@@ -26,23 +26,28 @@ sealed class TrayApp : ApplicationContext
 {
     readonly NotifyIcon tray;
     readonly HotkeyWindow hotkeys;
+    readonly ToolStripMenuItem qrItem;
+    readonly UpdateNotifier updates;
     ClientConfig cfg = ClientConfig.Load();
     bool busy;
 
     public TrayApp()
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("สร้าง QR จากยอดใน Express (Ctrl+Alt+Q)", null, async (_, _) => await MakeQr());
+        qrItem = new ToolStripMenuItem("", null, async (_, _) => await MakeQr());
+        menu.Items.Add(qrItem);
         menu.Items.Add("ตั้งค่า...", null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("ออกจากโปรแกรม", null, (_, _) => ExitThread());
-        tray = new NotifyIcon { Icon = TrayKit.MakeIcon(Color.FromArgb(37, 99, 235)), Text = "เงินเข้า เครื่องแคชเชียร์ " + AppInfo.Version + " (Ctrl+Alt+Q)", ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = TrayKit.MakeIcon(Color.FromArgb(37, 99, 235)), ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => OpenSettings();
-        hotkeys = new HotkeyWindow(async () => await MakeQr());
+        hotkeys = new HotkeyWindow(async () => await MakeQr(), cfg.Hotkey);
+        ShowHotkey();
         if (!hotkeys.Registered)
-            tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด Ctrl+Alt+Q ไม่ได้ (โปรแกรมอื่นใช้อยู่) — คลิกขวาที่ไอคอนแล้วเลือกสร้าง QR แทน", ToolTipIcon.Warning);
+            tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด " + hotkeys.Combo + " ไม่ได้ (โปรแกรมอื่นใช้อยู่) — เปลี่ยนปุ่มลัดในตั้งค่า → ทั่วไป หรือคลิกขวาที่ไอคอนแล้วเลือกสร้าง QR", ToolTipIcon.Warning);
         else if (cfg.IsSet)
-            tray.ShowBalloonTip(3000, AppInfo.ThaiName, "พร้อมใช้งาน — เปิดบิลใน Express (ไม่อยู่ระหว่างแก้ไข) แล้วกด Ctrl+Alt+Q", ToolTipIcon.Info);
+            tray.ShowBalloonTip(3000, AppInfo.ThaiName, "พร้อมใช้งาน — เปิดบิลใน Express (ไม่อยู่ระหว่างแก้ไข) แล้วกด " + hotkeys.Combo, ToolTipIcon.Info);
+        updates = new UpdateNotifier(tray, () => cfg.CheckUpdates);
         Log.Write("started " + AppInfo.Version + " (" + Environment.ProcessPath + ")");
         if (!cfg.IsSet) OpenSettings();
     }
@@ -56,17 +61,27 @@ sealed class TrayApp : ApplicationContext
             using var f = new SettingsForm(ClientConfig.Load());
             f.ShowDialog();
             cfg = ClientConfig.Load();
+            if (cfg.Hotkey != hotkeys.Combo && !hotkeys.Set(cfg.Hotkey))
+                tray.ShowBalloonTip(8000, AppInfo.ThaiName, "ใช้ปุ่มลัด " + cfg.Hotkey + " ไม่ได้ (โปรแกรมอื่นใช้อยู่) — เลือกปุ่มอื่นในตั้งค่า → ทั่วไป", ToolTipIcon.Warning);
+            ShowHotkey();
         }
         finally { busy = false; }
     }
 
+    void ShowHotkey()
+    {
+        qrItem.Text = "สร้าง QR จากยอดใน Express (" + hotkeys.Combo + ")" + (hotkeys.Registered ? "" : " — ปุ่มลัดใช้ไม่ได้");
+        var tip = "เงินเข้า เครื่องแคชเชียร์ " + AppInfo.Version + " (" + hotkeys.Combo + ")";
+        tray.Text = tip.Length > 63 ? tip[..63] : tip;
+    }
+
     async Task MakeQr()
     {
-        if (busy) { Log.Write("Ctrl+Alt+Q ignored: a window of this program is still open"); return; }
+        if (busy) { Log.Write("hotkey ignored: a window of this program is still open"); return; }
         busy = true;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string T() => clock.ElapsedMilliseconds + " ms";
-        Log.Write("Ctrl+Alt+Q · v" + AppInfo.Version + " · in front: " + Log.Foreground());
+        Log.Write(hotkeys.Combo + " · v" + AppInfo.Version + " · in front: " + Log.Foreground());
         try
         {
             cfg = ClientConfig.Load();
@@ -85,7 +100,7 @@ sealed class TrayApp : ApplicationContext
             if (!read.Ok) { Ui.Message(read.Message); return; }
 
             var server = new ServerClient(cfg.ServerUrl, key);
-            var info = await server.Info();
+            var info = await server.Info(read.DocNo);
             Log.Write("server answered " + T() + ": " + info.Accounts.Count + " accounts, " + info.Tablets + " tablets" + (info.TabletOnly ? ", tablet only" : ""));
             if (info.Accounts.Count == 0) { Ui.Message("เจ้าของยังไม่ได้ให้เครื่องนี้ใช้บัญชีรับเงินใด — ตั้งที่เครื่องเจ้าของ"); return; }
             if (read.Amount > info.MaxAmount) { Ui.Message("ยอด " + Money.Baht(read.Amount) + " บาท เกินเพดานที่เจ้าของตั้งไว้ (" + Money.Baht(info.MaxAmount) + " บาท) — ไม่สร้าง QR"); return; }
@@ -100,7 +115,9 @@ sealed class TrayApp : ApplicationContext
             var accounts = info.Accounts.Select(a => new Account { Id = a.Id, Name = a.Name, Detail = a.Detail, Mask = a.Mask }).ToList();
             int def = Math.Max(0, accounts.FindIndex(a => a.Id == info.DefaultAccountId));
             Account acc;
-            using (var confirm = new ConfirmForm(read, accounts, def, info.TabletOnly ? "เครื่องนี้ให้ลูกค้าสแกน QR ที่แท็บเล็ตเท่านั้น" : ""))
+            var seen = (info.Seen ?? []).Select(h => new RepeatIndex.Hit(h.At, h.Amount, h.Where)).ToList();
+            if (seen.Count > 0) Log.Write("bill " + read.DocNo + " had " + seen.Count + " QR before");
+            using (var confirm = new ConfirmForm(read, accounts, def, info.TabletOnly ? "เครื่องนี้ให้ลูกค้าสแกน QR ที่แท็บเล็ตเท่านั้น" : "", repeat: RepeatIndex.Warning(read.DocNo, seen)))
             {
                 var answer = confirm.ShowDialog();
                 Log.Write("confirm " + (answer == DialogResult.OK ? "OK" : "cancelled") + " " + T());
@@ -157,6 +174,7 @@ sealed class TrayApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        updates.Dispose();
         hotkeys.Dispose();
         tray.Visible = false;
         tray.Dispose();

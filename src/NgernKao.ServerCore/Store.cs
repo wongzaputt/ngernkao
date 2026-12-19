@@ -50,6 +50,9 @@ public sealed class ServerSettings
     public string AdminSalt { get; set; } = "";
     public string AdminHash { get; set; } = "";
     public int AdminIterations { get; set; }
+    // A second copy of each daily backup: a USB drive, a second disk or a share ("" = none).
+    public string BackupFolder { get; set; } = "";
+    public bool CheckUpdates { get; set; } = true;
 }
 
 public sealed class ServerData
@@ -82,7 +85,25 @@ public sealed class Store
         Directory.CreateDirectory(folder);
         file = Path.Combine(folder, "data.json");
         Log = new ChainLog(Path.Combine(folder, "log.jsonl"));
-        data = File.Exists(file) ? JsonSerializer.Deserialize<ServerData>(File.ReadAllText(file)) ?? new() : new();
+        data = Peek(folder);
+    }
+
+    // The data as it is on disk, for a program that only looks (the tray icon beside the service).
+    public static ServerData Peek(string folder)
+    {
+        var f = Path.Combine(folder, "data.json");
+        return File.Exists(f) ? JsonSerializer.Deserialize<ServerData>(File.ReadAllText(f)) ?? new() : new();
+    }
+
+    // data.json as it is now, for a backup.
+    public string Snapshot() { lock (gate) return JsonSerializer.Serialize(data, Json); }
+
+    // After a restore: data.json read again.
+    public void Reload() { lock (gate) data = Peek(Folder); }
+
+    public static ServerData? Parse(string json)
+    {
+        try { return JsonSerializer.Deserialize<ServerData>(json); } catch { return null; }
     }
 
     public T Read<T>(Func<ServerData, T> f) { lock (gate) return f(data); }

@@ -48,6 +48,8 @@ label{display:inline-flex;align-items:center;margin:2px 14px 2px 0}
 #login input{font-size:28px;letter-spacing:8px;width:100%;text-align:center}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
 .modal .card{max-width:560px;width:92%}
+tr.rep td{background:#fef2f2}
+.upd{max-width:1100px;margin:12px auto 0;padding:0 20px}
 code{background:#f1f5f9;padding:2px 6px;border-radius:4px;word-break:break-all}
 </style>
 </head>
@@ -111,7 +113,9 @@ async function load() {
 function render() {
   const tabs = [["home", "ภาพรวมวันนี้"], ["accounts", "บัญชีรับเงิน"], ["devices", "เครื่องแคชเชียร์"], ["log", "บันทึก"], ["settings", "ตั้งค่า"]];
   $("#app").innerHTML = `<header><h1>เงินเข้า — เครื่องเจ้าของ</h1><span class="v">${esc(data.version)}</span>
-    <nav>${tabs.map(t => `<button data-tab="${t[0]}" class="${tab === t[0] ? "on" : ""}">${t[1]}</button>`).join("")}</nav></header><main id="main"></main>`;
+    <nav>${tabs.map(t => `<button data-tab="${t[0]}" class="${tab === t[0] ? "on" : ""}">${t[1]}</button>`).join("")}</nav></header>
+    ${data.update ? `<div class="upd"><div class="warn" style="margin:0">มีเงินเข้ารุ่นใหม่ <b>${esc(data.update.version)}</b> (ตอนนี้ ${esc(data.version)}) — <a href="${esc(data.update.url)}" target="_blank" rel="noopener">ดาวน์โหลด NgernKao-Setup</a> แล้วติดตั้งทับที่เครื่องนี้และเครื่องแคชเชียร์ ข้อมูลอยู่ครบ</div></div>` : ""}
+    <main id="main"></main>`;
   document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; load().catch(fail); });
   ({ home: home, accounts: accounts, devices: devices, log: logTab, settings: settings })[tab]().catch(fail);
 }
@@ -124,7 +128,14 @@ async function home() {
   const by = {};
   qrs.forEach(q => { const k = q.account + " · " + q.mask; by[k] = by[k] || { n: 0, sum: 0 }; by[k].n++; by[k].sum += q.amount; });
   const changes = r.rows.filter(x => x.type !== "QR");
+  const reps = qrs.filter(x => x.detail.indexOf("⚠") >= 0);
+  const b = data.backup;
   $("#main").innerHTML = `
+    ${data.settings.backupFolder === "" ? `<div class="warn">ข้อมูลทั้งหมดอยู่ในเครื่องนี้เครื่องเดียว — ตั้งโฟลเดอร์สำรองบนไดรฟ์อื่น (แฟลชไดรฟ์ ดิสก์ลูกที่สอง หรือเครื่องอื่น) ที่แท็บ "ตั้งค่า"</div>`
+      : b.copy && !b.copy.ok ? `<div class="warn">⚠ สำรองข้อมูลไปที่ ${esc(data.settings.backupFolder)} ไม่ได้: ${esc(b.copy.message)}</div>` : ""}
+    ${b.error ? `<div class="warn">⚠ สำรองข้อมูลไม่ได้: ${esc(b.error)}</div>` : ""}
+    ${reps.length ? `<div class="warn">⚠ วันนี้มี QR ซ้ำบิลเดิม ${reps.length} ใบ — ตรวจในแอปธนาคารว่าไม่มีลูกค้าโอนซ้ำ
+      <table style="margin-top:8px">${reps.map(x => `<tr><td>${esc(x.at)}</td><td>${esc(x.doc)}</td><td class="r">${baht(x.amount)}</td><td>${esc(x.device)}</td><td>${esc(x.detail)}</td></tr>`).join("")}</table></div>` : ""}
     ${r.problems.length ? `<div class="warn">⚠ บันทึกถูกแก้ไขหรือหายบางส่วน: ${r.problems.map(esc).join(" · ")}</div>` : ""}
     ${data.accounts.length === 0 ? `<div class="warn">ยังไม่มีบัญชีรับเงิน — ไปที่แท็บ "บัญชีรับเงิน"</div>` : ""}
     <div class="card"><h2>QR วันนี้ ${qrs.length} ใบ · รวม ${baht(qrs.reduce((s, q) => s + q.amount, 0))} บาท</h2>
@@ -246,10 +257,11 @@ async function logTab() {
     const r = await api("GET", "/admin/api/log?from=" + f + "&to=" + t);
     const rows = $("#qo").checked ? r.rows.filter(x => x.type === "QR") : r.rows;
     const qrs = r.rows.filter(x => x.type === "QR");
-    $("#out").innerHTML = (r.problems.length ? `<div class="warn">⚠ ${r.problems.map(esc).join(" · ")}</div>` : `<p class="ok">✓ บันทึกต่อกันครบ ไม่มีการแก้ไข (${r.total} รายการทั้งหมด)</p>`)
+    $("#out").innerHTML = (r.problems.length ? `<div class="warn">⚠ ${r.problems.map(esc).join(" · ")}</div>` : `<p class="ok">✓ บันทึกต่อกันครบ ไม่มีการแก้ไข (${r.total} รายการในเดือนที่เลือก)</p>`)
       + `<p><b>QR ${qrs.length} ใบ · รวม ${baht(qrs.reduce((s, q) => s + q.amount, 0))} บาท</b></p>`
       + `<table><tr><th>#</th><th>เวลา</th><th>ประเภท</th><th>เครื่อง</th><th>ผู้ใช้</th><th>เลขที่บิล</th><th class="r">ยอด</th><th>บัญชี</th><th></th></tr>`
-      + rows.map(x => `<tr><td>${x.seq}</td><td>${esc(x.at)}</td><td>${esc(x.type)}</td><td>${esc(x.device)}</td><td>${esc(x.user)}</td><td>${esc(x.doc)}</td>
+      + (qrs.some(x => x.detail.indexOf("⚠") >= 0) ? `<p class="bad">⚠ QR ซ้ำบิลเดิม ${qrs.filter(x => x.detail.indexOf("⚠") >= 0).length} ใบ (แถวสีแดง)</p>` : "")
+      + rows.map(x => `<tr class="${x.detail.indexOf("⚠") >= 0 ? "rep" : ""}"><td>${x.seq}</td><td>${esc(x.at)}</td><td>${esc(x.type)}</td><td>${esc(x.device)}</td><td>${esc(x.user)}</td><td>${esc(x.doc)}</td>
           <td class="r">${x.amount == null ? "" : baht(x.amount)}</td><td>${esc(x.account)} <span class="muted">${esc(x.mask)}</span></td><td class="muted">${esc(x.detail)}</td></tr>`).join("")
       + "</table>";
   };
@@ -264,14 +276,52 @@ async function settings() {
   $("#main").innerHTML = `<div class="card"><h2>ตั้งค่า</h2>
     <div class="row"><label style="width:200px">ชื่อร้าน (หน้าต้อนรับแท็บเล็ต)</label><input id="sn" value="${esc(s.shopName)}" maxlength="60" placeholder="ว่าง = ชื่อบัญชีแรก"></div>
     <div class="row"><label style="width:200px">เพดานยอดต่อ QR (บาท)</label><input id="sm" type="number" min="1" step="0.01" value="${s.maxAmount}"></div>
-    <div class="row"><label style="width:200px">พอร์ต</label><input id="sp" type="number" min="1024" max="65535" value="${s.port}"><span class="muted">เปลี่ยนแล้วต้องเปิดโปรแกรมใหม่ และแก้ที่อยู่ในเครื่องแคชเชียร์กับแท็บเล็ตทุกเครื่อง</span></div>
+    <div class="row"><label style="width:200px">พอร์ต</label><input id="sp" type="number" min="1024" max="65535" value="${s.port}"><span class="muted">เปลี่ยนแล้วมีผลเมื่อเริ่มบริการใหม่ (คลิกขวาไอคอนในถาด → เริ่มบริการใหม่ หรือรีสตาร์ตเครื่อง) และต้องแก้ที่อยู่ในเครื่องแคชเชียร์กับแท็บเล็ตทุกเครื่อง</span></div>
+    <div class="row"><label style="width:200px"><input type="checkbox" id="su" ${s.checkUpdates ? "checked" : ""}>แจ้งเมื่อมีรุ่นใหม่</label><span class="muted">ดูที่ GitHub วันละครั้ง ไม่ดาวน์โหลดหรือติดตั้งเอง</span></div>
     <div class="row"><button class="primary" id="ss">บันทึก</button><span id="sr"></span></div></div>
+    <div class="card"><h2>สำรองข้อมูล</h2>
+    <p class="muted">ทุกวันโปรแกรมทำไฟล์สำรอง (บัญชี เครื่องที่จับคู่ และบันทึกทั้งหมด) ไว้ที่ <code>${esc(data.backup.folder)}</code> 30 ไฟล์ล่าสุด
+      แต่ถ้าฮาร์ดดิสก์เครื่องนี้เสียก็หายไปด้วย จึงควรตั้งโฟลเดอร์สำรองบนไดรฟ์อื่น โปรแกรมจะคัดลอกไปให้ทุกวัน (เก็บ 90 ไฟล์)</p>
+    <div class="row"><label style="width:200px">โฟลเดอร์สำรอง</label><input id="sb" style="flex:1" value="${esc(s.backupFolder)}" placeholder="เช่น E:\\สำรองเงินเข้า หรือ \\\\NAS\\backup\\ngernkao"><button id="sbs">บันทึกและทดสอบ</button></div>
+    <div id="sbr" class="muted"></div>
+    <div class="row"><button id="bn">สำรองตอนนี้</button><span id="bnr"></span></div>
+    <table><tr><th>ไฟล์สำรองในเครื่องนี้</th><th class="r">ขนาด</th><th></th></tr>
+      ${data.backup.files.map(f => `<tr><td>${esc(f.name)}</td><td class="r">${(f.size / 1024).toFixed(0)} KB</td><td><a class="btn" href="/admin/api/backup/${encodeURIComponent(f.name)}">ดาวน์โหลด</a></td></tr>`).join("") || '<tr><td colspan="3" class="muted">ยังไม่มี (ทำเองวันละครั้ง ภายในครึ่งชั่วโมงหลังเปิดเครื่อง)</td></tr>'}</table>
+    <h2 style="margin-top:18px">กู้คืนจากไฟล์สำรอง</h2>
+    <p class="muted">แทนที่บัญชี เครื่องที่จับคู่ และบันทึกทั้งหมดด้วยข้อมูลในไฟล์ ข้อมูลตอนนี้จะถูกสำรองไว้ก่อน (ไฟล์ที่ลงท้าย -beforerestore)
+      ใช้เมื่อย้ายเครื่องเจ้าของหรือฮาร์ดดิสก์เสีย หลังกู้คืน PIN ผู้ดูแลจะเป็น PIN ในไฟล์สำรอง</p>
+    <div class="row"><input type="file" id="rf" accept=".zip"><input id="rp" type="password" inputmode="numeric" maxlength="6" placeholder="PIN ผู้ดูแลตอนนี้"><button class="danger" id="rb">กู้คืน</button><span id="rr"></span></div></div>
     <div class="card"><h2>เปลี่ยน PIN ผู้ดูแล</h2>
     <div class="row"><input id="po" type="password" inputmode="numeric" maxlength="6" placeholder="PIN เดิม"><input id="pn" type="password" inputmode="numeric" maxlength="6" placeholder="PIN ใหม่ 6 หลัก"><input id="pn2" type="password" inputmode="numeric" maxlength="6" placeholder="PIN ใหม่อีกครั้ง"><button id="pc">เปลี่ยน PIN</button><span id="pr"></span></div></div>
     <div class="card"><h2>ออกจากระบบ</h2><button id="lo">ออกจากระบบ</button> <span class="muted">ปิดหน้านี้แล้วก็ออกเองใน 8 ชั่วโมง</span></div>`;
+  const save = async (out) => {
+    const r = await api("POST", "/admin/api/settings", { shopName: $("#sn").value, maxAmount: Number($("#sm").value), port: Number($("#sp").value), backupFolder: $("#sb").value, checkUpdates: $("#su").checked });
+    data = await api("GET", "/admin/api/data");
+    return r;
+  };
+  const copyText = c => c ? (c.ok ? "✓ " : "✗ ") + c.message : "";
   $("#ss").onclick = async () => {
-    try { await api("POST", "/admin/api/settings", { shopName: $("#sn").value, maxAmount: Number($("#sm").value), port: Number($("#sp").value) }); $("#sr").className = "ok"; $("#sr").textContent = "✓ บันทึกแล้ว"; data = await api("GET", "/admin/api/data"); }
+    try { const r = await save(); $("#sr").className = "ok"; $("#sr").textContent = "✓ บันทึกแล้ว" + (r && r.moved ? " — พอร์ตใหม่มีผลเมื่อเริ่มบริการใหม่" : ""); }
     catch (e) { $("#sr").className = "bad"; $("#sr").textContent = e.message; }
+  };
+  $("#sbs").onclick = async () => {
+    try { const r = await save(); $("#sbr").className = r.copy && !r.copy.ok ? "bad" : "ok"; $("#sbr").textContent = r.copy ? copyText(r.copy) : "✓ บันทึกแล้ว (ไม่สำรองไปที่อื่น)"; }
+    catch (e) { $("#sbr").className = "bad"; $("#sbr").textContent = e.message; }
+  };
+  if (data.backup.copy) { $("#sbr").className = data.backup.copy.ok ? "muted" : "bad"; $("#sbr").textContent = "ล่าสุด " + when(data.backup.copy.at) + ": " + copyText(data.backup.copy); }
+  $("#bn").onclick = async () => {
+    try { const r = await api("POST", "/admin/api/backup"); data = await api("GET", "/admin/api/data"); settings(); $("#bnr").className = r.copy && !r.copy.ok ? "bad" : "ok"; $("#bnr").textContent = "✓ " + r.name + (r.copy ? " · " + copyText(r.copy) : ""); }
+    catch (e) { $("#bnr").className = "bad"; $("#bnr").textContent = e.message; }
+  };
+  $("#rb").onclick = async () => {
+    const f = $("#rf").files[0];
+    if (!f) { $("#rr").className = "bad"; $("#rr").textContent = "เลือกไฟล์ .zip ก่อน"; return; }
+    if (!confirm("กู้คืนจาก " + f.name + "?\nบัญชี เครื่องที่จับคู่ และบันทึกทั้งหมดจะเป็นตามไฟล์นี้")) return;
+    const r = await fetch("/admin/api/restore", { method: "POST", headers: { "Content-Type": "application/zip", "X-NgernKao": "1", "X-NgernKao-Pin": $("#rp").value, "X-NgernKao-File": encodeURIComponent(f.name) }, body: f, credentials: "same-origin" });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { $("#rr").className = "bad"; $("#rr").textContent = (j && j.error) || ("ผิดพลาด " + r.status); return; }
+    alert("กู้คืนแล้ว");
+    tab = "home"; await load();
   };
   $("#pc").onclick = async () => {
     if ($("#pn").value !== $("#pn2").value) { $("#pr").className = "bad"; $("#pr").textContent = "PIN ใหม่สองช่องไม่ตรงกัน"; return; }

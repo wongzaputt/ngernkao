@@ -216,23 +216,25 @@ PinLock.Iterations = 2000; // fast checks; the program keeps its slow default
     var logDir = Path.Combine(Path.GetTempPath(), "ngk-log-" + Guid.NewGuid().ToString("N"));
     var logPath = Path.Combine(logDir, "qr.jsonl");
     using var pub = PinLock.Public(lockData);
-    var log = new ChainLog(logPath, pub);
+    var log = new ChainLog(logPath, pub) { Clock = () => new DateTime(2026, 12, 5) };
+    var logFile = ChainLog.MonthFile(logPath, "2026-12");
     for (int i = 1; i <= 5; i++) log.Append(new { type = "qr", doc = "1S69000" + i, amount = 100m * i });
     var closed = ChainLog.Read(logPath);
     Check(closed.Entries.Count == 5 && closed.Sealed == 5 && closed.Problems.Count == 0, "sealed log: chain checked without the PIN");
-    Check(!File.ReadAllText(logPath).Contains("1S690001"), "sealed log: bill numbers not readable in the file");
+    Check(File.Exists(logFile) && !File.Exists(logPath), "the log goes to the month's file");
+    Check(!File.ReadAllText(logFile).Contains("1S690001"), "sealed log: bill numbers not readable in the file");
     var open = ChainLog.Read(logPath, key);
     Check(open.Problems.Count == 0 && open.Entries[2].Data!["doc"]!.GetValue<string>() == "1S690003", "sealed log opened with the key");
-    var lines = File.ReadAllLines(logPath).ToList();
+    var lines = File.ReadAllLines(logFile).ToList();
     lines.RemoveAt(2);
-    File.WriteAllLines(logPath, lines);
+    File.WriteAllLines(logFile, lines);
     var cut = ChainLog.Read(logPath, key);
     Check(cut.Problems.Any(p => p.Contains("หายไป")), "a line taken out shows: " + string.Join(" / ", cut.Problems));
-    lines = File.ReadAllLines(logPath).ToList();
+    lines = File.ReadAllLines(logFile).ToList();
     var forged = new ChainLog(Path.Combine(logDir, "other.jsonl"), pub);
     forged.Append(new { type = "qr", doc = "FAKE", amount = 1m });
-    lines[1] = File.ReadAllLines(Path.Combine(logDir, "other.jsonl"))[0];
-    File.WriteAllLines(logPath, lines);
+    lines[1] = File.ReadAllLines(ChainLog.Files(forged.Path)[0].File)[0];
+    File.WriteAllLines(logFile, lines);
     var changed = ChainLog.Read(logPath, key);
     Check(changed.Problems.Count > 0, "a line replaced shows: " + string.Join(" / ", changed.Problems));
     var plainLog = new ChainLog(Path.Combine(logDir, "plain.jsonl"));
@@ -244,16 +246,62 @@ PinLock.Iterations = 2000; // fast checks; the program keeps its slow default
     Parallel.For(0, 40, i => new ChainLog(par).Append(new { i }));
     var pr = ChainLog.Read(par);
     Check(pr.Entries.Count == 40 && pr.Problems.Count == 0, "parallel appends: " + pr.Entries.Count + " " + string.Join(" / ", pr.Problems));
+    // One file a month; the chain goes on across the files, after the single file of before 0.5.
+    var when = new DateTime(2026, 10, 30);
+    var mPath = Path.Combine(logDir, "m.jsonl");
+    var m = new ChainLog(mPath) { Clock = () => when };
+    m.Append(new { n = 1 }); m.Append(new { n = 2 });
+    File.Move(ChainLog.MonthFile(mPath, "2026-10"), mPath); // as a log from before 0.5
+    when = new DateTime(2026, 11, 2);
+    for (int i = 3; i <= 5; i++) m.Append(new { n = i });
+    when = new DateTime(2026, 12, 1);
+    m.Append(new { n = 6 }); m.Append(new { n = 7 });
+    var mf = ChainLog.Files(mPath);
+    Equal("|2026-11|2026-12", string.Join("|", mf.Select(f => f.Month)), "monthly files, the old one first");
+    var mall = ChainLog.Read(mPath);
+    Check(mall.Entries.Count == 7 && mall.Problems.Count == 0 && mall.Entries[6].Seq == 7, "chain across files: " + string.Join(" / ", mall.Problems));
+    var dec = ChainLog.Read(mPath, null, "2026-12", "2026-12");
+    Check(dec.Entries.Count == 2 && dec.Entries[0].Seq == 6 && dec.Problems.Count == 0, "one month read on its own: " + string.Join(" / ", dec.Problems));
+    var nov = ChainLog.Read(mPath, null, "2026-11", "2026-11");
+    Check(nov.Entries.Count == 3 && nov.Problems.Count == 0, "a middle month on its own");
+    when = new DateTime(2026, 9, 1); // the clock went back: still after the last entry
+    m.Append(new { n = 8 });
+    Check(File.ReadAllLines(mf[2].File).Length == 3 && ChainLog.Read(mPath).Problems.Count == 0, "clock back: appended to the latest month");
+    var novLines = File.ReadAllLines(mf[1].File).ToList();
+    novLines.RemoveAt(novLines.Count - 1);
+    File.WriteAllLines(mf[1].File, novLines);
+    Check(ChainLog.Read(mPath).Problems.Any(p => p.Contains("หายไป")), "the last line of a month taken out shows");
+    Check(ChainLog.Read(mPath, null, "2026-12").Problems.Count > 0, "and shows when only the next month is read");
     try { Directory.Delete(logDir, true); } catch { }
 }
 
 // ---- tablet links: the shop network before Tailscale / VPN ----
 {
     static System.Net.IPAddress ip(string s) => System.Net.IPAddress.Parse(s);
-    var ordered = TabletServer.Order([(ip("100.101.5.7"), "Tailscale"), (ip("172.20.1.4"), "vEthernet"), (ip("192.168.100.25"), "Wi-Fi"), (ip("8.8.8.8"), "x"), (ip("10.0.0.9"), "LAN2")]);
-    Equal("192.168.100.25", ordered[1].Address.ToString(), "shop network kept in Windows' order");
+    var ordered = TabletServer.Order([(ip("100.101.5.7"), "Tailscale"), (ip("172.20.1.4"), "vEthernet"), (ip("192.168.1.25"), "Wi-Fi"), (ip("8.8.8.8"), "x"), (ip("10.0.0.9"), "LAN2")]);
+    Equal("192.168.1.25", ordered[1].Address.ToString(), "shop network kept in Windows' order");
     Check(ordered.Take(3).All(x => TabletServer.Rank(x.Address) == 0) && ordered[3].Network == "Tailscale" && ordered[4].Network == "x", "LAN first, then Tailscale, then others: " + string.Join(", ", ordered.Select(x => x.Address)));
     Check(TabletServer.Rank(ip("172.32.0.1")) == 2 && TabletServer.Rank(ip("100.63.0.1")) == 2 && TabletServer.Rank(ip("100.127.255.1")) == 1, "address ranges");
+}
+
+// ---- new release ----
+Check(UpdateCheck.IsNewer("0.5.0", "0.4.1") && UpdateCheck.IsNewer("v0.10.0", "0.9.9") && !UpdateCheck.IsNewer("0.4.1", "0.4.1") && !UpdateCheck.IsNewer("0.4.0", "0.4.1"), "version compare");
+Check(!UpdateCheck.IsNewer("abc", "0.4.1") && UpdateCheck.IsNewer("0.5.0", "0.4.1+abc123"), "version compare: odd versions");
+
+// ---- QRs of the same bill ----
+{
+    var rx = new RepeatIndex();
+    Equal(1, rx.Add("1s690001 ", DateTime.Now.AddMinutes(-5), 100m, "POS1"), "first QR of a bill");
+    Equal(2, rx.Add("1S690001", DateTime.Now, 120m, "POS2"), "second QR of the same bill");
+    Equal(0, rx.Add("", DateTime.Now, 1m, ""), "no bill number: not counted");
+    var w = RepeatIndex.Warning("1S690001", rx.Of("1S690001"));
+    Check(w.Contains("2 ครั้ง") && w.Contains("120.00") && w.Contains("POS2"), "repeat warning: " + w);
+    var rf = Path.Combine(Path.GetTempPath(), "ngk-rep-" + Guid.NewGuid().ToString("N") + ".json");
+    rx.Add("OLD1", DateTime.Now.AddDays(-RepeatIndex.KeepDays - 1), 5m, "");
+    rx.Save(rf);
+    var back = RepeatIndex.Load(rf);
+    Check(back.Of("1S690001").Count == 2 && back.Of("OLD1").Count == 0, "repeat list saved; older than 62 days forgotten");
+    File.Delete(rf);
 }
 
 await ServerTests.Run(Check);

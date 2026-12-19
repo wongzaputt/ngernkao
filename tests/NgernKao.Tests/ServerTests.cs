@@ -15,7 +15,7 @@ static class ServerTests
     public static async Task Run(Action<bool, string> check)
     {
         var dir = Path.Combine(Path.GetTempPath(), "ngk-server-" + Guid.NewGuid().ToString("N"));
-        await using var app = ServerApp.Build(new ServerOptions { DataFolder = dir, Urls = "http://127.0.0.1:0", QrSvg = p => "<svg>" + p + "</svg>", Version = "test" });
+        await using var app = ServerApp.Build(new ServerOptions { DataFolder = dir, Urls = "http://127.0.0.1:0", QrSvg = p => "<svg>" + p + "</svg>", Version = "test", Background = false });
         await app.StartAsync();
         var url = app.Urls.First();
         var port = new Uri(url).Port;
@@ -145,6 +145,10 @@ static class ServerTests
         var shown = await Next();
         check(shown.Contains("\"qr\"") && shown.Contains("3,800.00") && shown.Contains("สินค้าตัวอย่าง A"), "server: QR with the items pushed to the tablet");
         check(q2!.Tablets == 1, "server: one tablet connected");
+        check(qr.Repeat == 1 && q2.Repeat == 2, "server: second QR of the same bill counted: " + qr.Repeat + "/" + q2.Repeat);
+        var seenInfo = await cashier.GetFromJsonAsync<Api.InfoResponse>("/api/info?doc=1s6900000", Web);
+        check(seenInfo!.Seen!.Count == 2 && seenInfo.Seen[0].Amount == 3800m && seenInfo.Seen[0].Where == "POS1", "server: QRs of a bill told before the next one");
+        check((await cashier.GetFromJsonAsync<Api.InfoResponse>("/api/info?doc=OTHER", Web))!.Seen!.Count == 0, "server: a new bill has none");
         await cashier.PostAsync("/api/qr/" + q2.QrId + "/close", null);
         check((await Next()).Contains("\"thanks\""), "server: thank-you on close");
         check((await Next()).Contains("\"idle\""), "server: welcome screen after the thank-you");
@@ -162,11 +166,54 @@ static class ServerTests
         check(rows.Any(r => r!["detail"]!.GetValue<string>().StartsWith("จับคู่เครื่อง POS1")) && rows.Any(r => r!["detail"]!.GetValue<string>().StartsWith("เพิ่มบัญชี ร้านตัวอย่าง xxx-xxx-5678")), "server: changes logged in Thai");
         var csv = await (await admin.SendAsync(A(HttpMethod.Get, "/admin/api/log.csv"))).Content.ReadAsStringAsync();
         check(csv.Contains("1S6900001") && csv.Contains("3800.00"), "server: CSV");
+        check(rows.Count(r => r!["detail"]!.GetValue<string>().Contains("QR ซ้ำบิลเดิม ครั้งที่ 2")) == 1, "server: the repeated QR marked in the log");
+        check(File.Exists(ChainLog.MonthFile(Path.Combine(dir, "log.jsonl"), ChainLog.Month(DateTime.Now))), "server: log in this month's file");
+
+        // ---- backup ----
+        var bk = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/backup")));
+        var bkName = bk!["name"]!.GetValue<string>();
+        check(Backup.ValidName(bkName) && File.Exists(Path.Combine(Backup.Dir(dir), bkName)), "server: backup made: " + bkName);
+        var zipBytes = await (await admin.SendAsync(A(HttpMethod.Get, "/admin/api/backup/" + bkName))).Content.ReadAsByteArrayAsync();
+        using (var z = new System.IO.Compression.ZipArchive(new MemoryStream(zipBytes)))
+            check(z.GetEntry("data.json") != null && z.Entries.Any(e => e.Name.StartsWith("log-")), "server: the zip has data.json and the log");
+        check((await admin.SendAsync(A(HttpMethod.Get, "/admin/api/backup/..%5Cdata.json"))).StatusCode == HttpStatusCode.NotFound, "server: only backup files can be downloaded");
+        check((await admin.SendAsync(A(HttpMethod.Post, "/admin/api/settings", new { port, maxAmount = 200000, shopName = "", backupFolder = "relative\\x", checkUpdates = true }))).StatusCode == HttpStatusCode.BadRequest, "server: backup folder must be a full path");
+        var dest = Path.Combine(Path.GetTempPath(), "ngk-dest-" + Guid.NewGuid().ToString("N"));
+        var saved = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/settings", new { port, maxAmount = 200000, shopName = "", backupFolder = dest, checkUpdates = false })));
+        check(saved!["copy"]!["ok"]!.GetValue<bool>() && File.Exists(Path.Combine(dest, bkName)), "server: backup copied to the owner's folder at once");
+        var data2 = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/data")));
+        check(data2!["backup"]!["files"]!.AsArray().Count == 1 && data2["settings"]!["backupFolder"]!.GetValue<string>() == dest && data2["update"] == null, "server: backup shown on the admin page");
+        var missingDrive = OperatingSystem.IsWindows() ? @"Q:\nothing" : "/proc/nothing/here";
+        var st2 = new ServerStatus();
+        var sync = Backup.Sync(Backup.Dir(dir), dest);
+        check(sync == null, "server: nothing to copy when the folder has every backup");
+        try { Directory.Delete(dest, true); } catch { }
 
         // ---- revoke ----
         await admin.SendAsync(A(HttpMethod.Post, "/admin/api/devices/" + devId + "/revoke"));
         check((await cashier.GetAsync("/api/info")).StatusCode == HttpStatusCode.Unauthorized, "server: revoked PC refused");
         check((await tablet.GetAsync("/t/?k=" + tkey)).StatusCode == HttpStatusCode.Forbidden, "server: its tablets stop too");
+
+        // ---- restore the backup made before the PC was revoked ----
+        HttpRequestMessage Restore(string pin)
+        {
+            var q = A(HttpMethod.Post, "/admin/api/restore");
+            q.Content = new ByteArrayContent(zipBytes);
+            q.Headers.Add("X-NgernKao-Pin", pin);
+            q.Headers.Add("X-NgernKao-File", Uri.EscapeDataString(bkName));
+            return q;
+        }
+        check((await admin.SendAsync(Restore("000000"))).StatusCode == HttpStatusCode.Forbidden, "server: restore needs the PIN");
+        var junk = A(HttpMethod.Post, "/admin/api/restore");
+        junk.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("not a zip"));
+        junk.Headers.Add("X-NgernKao-Pin", "246810");
+        check((await admin.SendAsync(junk)).StatusCode == HttpStatusCode.BadRequest, "server: a file that is not a backup is refused");
+        check((await admin.SendAsync(Restore("246810"))).IsSuccessStatusCode, "server: restored");
+        check((await cashier.GetAsync("/api/info")).IsSuccessStatusCode, "server: the PC paired in the backup works again");
+        check(Backup.List(Backup.Dir(dir)).Any(f => f.Name.EndsWith("-beforerestore.zip")), "server: what was there kept before the restore");
+        var log2 = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/log")));
+        check(log2!["problems"]!.AsArray().Count == 0 && log2["rows"]!.AsArray().Any(r => r!["detail"]!.GetValue<string>().Contains(bkName)), "server: restore logged, chain intact");
+        check((await cashier.GetFromJsonAsync<Api.InfoResponse>("/api/info?doc=1S6900000", Web))!.Seen!.Count == 2, "server: repeat list follows the restored log");
 
         // the data survives a restart
         var store = new Store(dir);

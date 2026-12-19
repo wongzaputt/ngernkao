@@ -76,6 +76,8 @@ public class LocalSettings
     public string PrinterName { get; set; } = "";
     public int PaperWidth { get; set; } = 80;
     public string SlipFooter { get; set; } = "";
+    public string Hotkey { get; set; } = HotkeyWindow.Default;
+    public bool CheckUpdates { get; set; } = true;
 
     public static string FilePath => Path.Combine(AppInfo.DataDir, "config.json");
 
@@ -89,6 +91,7 @@ public class LocalSettings
             {
                 var c = JsonSerializer.Deserialize<T>(File.ReadAllText(FilePath)) ?? new T();
                 if (c.PaperWidth != 58) c.PaperWidth = 80;
+                if (!HotkeyWindow.TryParse(c.Hotkey, out _, out _)) c.Hotkey = HotkeyWindow.Default;
                 c.Loaded();
                 return c;
             }

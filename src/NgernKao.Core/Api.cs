@@ -9,8 +9,10 @@ public static class Api
     public sealed record PairResponse(string DeviceId, string DeviceName, string Key);
 
     public sealed record AccountView(string Id, string Name, string Detail, string Mask);
+    // Seen: the QRs made before for the bill asked about (GET api/info?doc=…).
     public sealed record InfoResponse(string DeviceId, string Device, List<AccountView> Accounts, string DefaultAccountId,
-                                      bool TabletOnly, decimal MaxAmount, int Tablets, string Shop);
+                                      bool TabletOnly, decimal MaxAmount, int Tablets, string Shop, List<SeenView>? Seen = null);
+    public sealed record SeenView(DateTime At, decimal Amount, string Where);
 
     public sealed record ItemDto(string Name, decimal Qty, string Unit, decimal Price, string Disc, decimal Amount);
     public sealed record BillDto(string DocNo, List<ItemDto> Items, decimal Amount, decimal Discount, decimal Vat, decimal Net, DateTime? Date);
@@ -19,7 +21,8 @@ public static class Api
     public sealed record QrRequest(string AccountId, decimal Amount, string DocNo, string Note, string User, string Machine,
                                    string Version, BillDto? Bill);
     // Payload is null on a PC set to "scan on the tablet only".
-    public sealed record QrResponse(string QrId, string? Payload, decimal Amount, string Title, string Detail, bool TabletOnly, int Tablets);
+    // Repeat: which QR of this bill it is (1 = the first; 0 = no bill number).
+    public sealed record QrResponse(string QrId, string? Payload, decimal Amount, string Title, string Detail, bool TabletOnly, int Tablets, int Repeat = 0);
 
     public sealed record ErrorResponse(string Error);
 

@@ -12,7 +12,8 @@ public sealed class ConfirmForm : Form
 
     public Account Selected => accounts[Math.Max(0, radios.FindIndex(r => r.Checked))];
 
-    public ConfirmForm(ExpressRead read, List<Account> accounts, int defaultAccount, string warning = "", string fingerprint = "")
+    // repeat: this bill has had a QR before (RepeatIndex.Warning), in red.
+    public ConfirmForm(ExpressRead read, List<Account> accounts, int defaultAccount, string warning = "", string fingerprint = "", string repeat = "")
     {
         this.accounts = accounts;
         Text = AppInfo.Title + " — ยืนยันยอด";
@@ -31,7 +32,7 @@ public sealed class ConfirmForm : Form
 
         // On a short screen (1366×768) many accounts scroll inside the box
         // instead of pushing the buttons off the screen.
-        int fixedH = S(206 + 16 + (read.Kind == "bill" ? 30 : 0) + (warning != "" ? 30 : 0) + 46 + 56 + 24);
+        int fixedH = S(206 + 16 + (read.Kind == "bill" ? 30 : 0) + (warning != "" ? 30 : 0) + (repeat != "" ? 56 : 0) + 46 + 56 + 24);
         int room = WorkArea.Height - S(16) - SizeFromClientSize(Size.Empty).Height - fixedH;
         int full = rowH * accounts.Count + S(8);
         var box = new Panel { Bounds = new Rectangle(S(40), S(206), w - S(80), Math.Min(full, Math.Max(rowH * 2 + S(8), room))), BorderStyle = BorderStyle.FixedSingle };
@@ -68,6 +69,11 @@ public sealed class ConfirmForm : Form
         {
             Controls.Add(new Label { Text = "⚠ " + warning, Font = F(11, FontStyle.Bold), ForeColor = Color.FromArgb(180, 83, 9), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), y, w - S(40), S(26)) });
             y += S(30);
+        }
+        if (repeat != "")
+        {
+            Controls.Add(new Label { Text = repeat, Font = F(11, FontStyle.Bold), ForeColor = Red, BackColor = Color.FromArgb(254, 242, 242), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), y, w - S(40), S(52)) });
+            y += S(56);
         }
         var ask = new Label { Text = "ยอดและบัญชีถูกต้อง? กด Enter เพื่อสร้าง QR · Esc = ยกเลิก", Font = F(13, FontStyle.Bold), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, y, w, S(34)) };
         var ok = new Button { Text = "✓ สร้าง QR (Enter)", Font = F(14, FontStyle.Bold), Bounds = new Rectangle(w / 2 - S(240), y + S(46), S(250), S(56)), DialogResult = DialogResult.OK, BackColor = Color.FromArgb(22, 163, 74), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
