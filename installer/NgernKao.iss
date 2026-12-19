@@ -101,9 +101,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NgernKaoServer"""; Flags: runhidden waituntilterminated; Components: server; Tasks: serverport
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NgernKaoServer"" dir=in action=allow protocol=TCP localport=8766 profile=private,domain program=""{app}\NgernKaoServer.exe"""; Flags: runhidden waituntilterminated; Components: server; Tasks: serverport; StatusMsg: "เปิดพอร์ต 8766 ใน Windows Firewall..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NgernKaoServer"" dir=in action=allow protocol=TCP localport=8766 profile=any remoteip=localsubnet program=""{app}\NgernKaoServer.exe"""; Flags: runhidden waituntilterminated; Components: server; Tasks: serverport; StatusMsg: "เปิดพอร์ต 8766 ใน Windows Firewall..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NgernKao tablet"""; Flags: runhidden waituntilterminated; Components: single; Tasks: tabletport
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NgernKao tablet"" dir=in action=allow protocol=TCP localport=8765 profile=private,domain program=""{app}\NgernKao.exe"""; Flags: runhidden waituntilterminated; Components: single; Tasks: tabletport; StatusMsg: "เปิดพอร์ต 8765 ใน Windows Firewall..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NgernKao tablet"" dir=in action=allow protocol=TCP localport=8765 profile=any remoteip=localsubnet program=""{app}\NgernKao.exe"""; Flags: runhidden waituntilterminated; Components: single; Tasks: tabletport; StatusMsg: "เปิดพอร์ต 8765 ใน Windows Firewall..."
 ; The server as the Windows service "NgernKaoServer": it runs from the moment Windows starts, before anyone
 ; logs in, and Windows starts it again if it stops. "create" fails on an update; "config" then sets the path.
 Filename: "{sys}\sc.exe"; Parameters: "create NgernKaoServer binPath= ""\""{app}\NgernKaoServer.exe\"" --service"" start= auto DisplayName= ""NgernKao Server"""; Flags: runhidden waituntilterminated; Components: server; StatusMsg: "ติดตั้งบริการ NgernKaoServer..."

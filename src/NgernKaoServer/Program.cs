@@ -109,7 +109,7 @@ sealed class TrayApp : ApplicationContext
     readonly NotifyIcon tray;
     readonly WebApplication? web;      // only without the service
     readonly bool service;
-    readonly ToolStripMenuItem stateItem;
+    readonly ToolStripMenuItem stateItem, publicItem;
     readonly System.Windows.Forms.Timer poll;
     readonly UpdateNotifier updates;
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(4) };
@@ -130,7 +130,10 @@ sealed class TrayApp : ApplicationContext
         menu.Items.Add(stateItem);
         menu.Items.Add("เปิดหน้าผู้ดูแล", null, (_, _) => Program.OpenAdmin(Program.Port));
         if (service) menu.Items.Add("เริ่มบริการใหม่ (ต้องใช้สิทธิ์ administrator)...", null, (_, _) => Program.RestartService());
-        menu.Items.Add("อนุญาตใน Windows Firewall...", null, (_, _) => Firewall.Allow(null, Program.Port, "NgernKaoServer"));
+        publicItem = new ToolStripMenuItem("⚠ เครือข่ายเป็น Public ใน Windows — เปิดตั้งค่าเครือข่าย", null, (_, _) => Firewall.OpenNetworkSettings())
+        { Visible = false, ToolTipText = "กฎ Firewall ของเงินเข้ารับเครื่องในวงแลนเดียวกันได้ทุกแบบเครือข่าย ถ้าเครื่องแคชเชียร์ยังต่อไม่ได้ ให้กด \"อนุญาตใน Windows Firewall\" หรือเปลี่ยนเครือข่ายเป็น Private" };
+        menu.Items.Add(publicItem);
+        menu.Items.Add("อนุญาตใน Windows Firewall (เครื่องในวงแลน)...", null, (_, _) => Firewall.Allow(null, Program.Port, "NgernKaoServer"));
         menu.Items.Add("เปิดโฟลเดอร์ข้อมูล", null, (_, _) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + Program.DataFolder + "\"")?.Dispose(); } catch { } });
         menu.Items.Add(new ToolStripSeparator());
         if (service)
@@ -205,6 +208,7 @@ sealed class TrayApp : ApplicationContext
                 else tray.ShowBalloonTip(3000, AppInfo.ThaiName, "ทำงานอยู่ที่พอร์ต " + port + " — ดับเบิลคลิกไอคอนเพื่อเปิดหน้าผู้ดูแล", ToolTipIcon.Info);
             }
             answering = ok;
+            publicItem.Visible = Firewall.OnPublicNetwork();
             if (service && DateTime.Now - lastSync > TimeSpan.FromHours(1)) await SyncBackups();
         }
         finally { polling = false; }
