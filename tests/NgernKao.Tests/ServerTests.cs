@@ -198,6 +198,11 @@ static class ServerTests
         check((await admin.SendAsync(A(HttpMethod.Post, "/admin/api/settings", new { port, maxAmount = 200000, shopName = "", backupFolder = "relative\\x", checkUpdates = true }))).StatusCode == HttpStatusCode.BadRequest, "server: backup folder must be a full path");
         var dest = Path.Combine(Path.GetTempPath(), "ngk-dest-" + Guid.NewGuid().ToString("N"));
         var saved = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/settings", new { port, maxAmount = 200000, shopName = "", backupFolder = dest, checkUpdates = false })));
+        var exDir = Path.Combine(Path.GetTempPath(), "express-share");
+        check((await admin.SendAsync(A(HttpMethod.Post, "/admin/api/settings", new { port, maxAmount = 200000, shopName = "", backupFolder = dest, checkUpdates = false, expressFolder = exDir, showItems = false }))).IsSuccessStatusCode, "server: Express folder set by the owner");
+        var exInfo = await cashier.GetFromJsonAsync<Api.InfoResponse>("/api/info", Web);
+        check(exInfo!.ExpressFolder == exDir && exInfo.ShowItems == false, "server: cashier PCs get the Express folder from the owner");
+        check((await admin.SendAsync(A(HttpMethod.Post, "/admin/api/settings", new { port, maxAmount = 200000, shopName = "", backupFolder = dest, checkUpdates = false, expressFolder = "relative", showItems = true }))).StatusCode == HttpStatusCode.BadRequest, "server: Express folder must be a full path");
         check(saved!["copy"]!["ok"]!.GetValue<bool>() && File.Exists(Path.Combine(dest, bkName)), "server: backup copied to the owner's folder at once");
         var data2 = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/data")));
         check(data2!["backup"]!["files"]!.AsArray().Count == 1 && data2["settings"]!["backupFolder"]!.GetValue<string>() == dest && data2["update"] == null, "server: backup shown on the admin page");

@@ -306,6 +306,10 @@ async function settings() {
     <div class="row"><label style="width:200px">ชื่อร้าน (หน้าต้อนรับแท็บเล็ต)</label><input id="sn" value="${esc(s.shopName)}" maxlength="60" placeholder="ว่าง = ชื่อบัญชีแรก"></div>
     <div class="row"><label style="width:200px">เพดานยอดต่อ QR (บาท)</label><input id="sm" type="number" min="1" step="0.01" value="${s.maxAmount}"></div>
     <div class="row"><label style="width:200px">พอร์ต</label><input id="sp" type="number" min="1024" max="65535" value="${s.port}"><span class="muted">เปลี่ยนแล้วมีผลเมื่อเริ่มบริการใหม่ (คลิกขวาไอคอนในถาด → เริ่มบริการใหม่ หรือรีสตาร์ตเครื่อง) และต้องแก้ที่อยู่ในเครื่องแคชเชียร์กับแท็บเล็ตทุกเครื่อง</span></div>
+    <div class="row"><label style="width:200px">โฟลเดอร์ข้อมูล Express</label><input id="sx" style="flex:1" value="${esc(s.expressFolder)}" placeholder="เช่น \\\\SERVER\\EXPRESS\\DATA\\COMPANY69"></div>
+    <p class="muted" style="margin:0 0 8px 200px">ที่อยู่ที่<b>เครื่องแคชเชียร์</b>เปิดได้ (ไม่บังคับ) ใช้แสดงรายการสินค้าข้าง QR และพิมพ์รายการ+QR เท่านั้น เปิดอ่านอย่างเดียว
+      เครื่องแคชเชียร์รับค่านี้จากเครื่องนี้ ไม่แสดงในหน้าตั้งค่าของเครื่องแคชเชียร์ · ยอดเงินใน QR อ่านจากหน้าจอ Express เสมอ</p>
+    <div class="row"><label style="width:200px"><input type="checkbox" id="si" ${s.showItems ? "checked" : ""}>แสดงรายการสินค้า</label><span class="muted">ข้าง QR บนจอลูกค้าและแท็บเล็ต (บิลขาย)</span></div>
     <div class="row"><label style="width:200px"><input type="checkbox" id="su" ${s.checkUpdates ? "checked" : ""}>แจ้งเมื่อมีรุ่นใหม่</label><span class="muted">ดูที่ GitHub วันละครั้ง ไม่ดาวน์โหลดหรือติดตั้งเอง</span></div>
     <div class="row"><button class="primary" id="ss">บันทึก</button><span id="sr"></span></div></div>
     <div class="card"><h2>สำรองข้อมูล</h2>
@@ -324,7 +328,7 @@ async function settings() {
     <div class="row"><input id="po" type="password" inputmode="numeric" maxlength="6" placeholder="PIN เดิม"><input id="pn" type="password" inputmode="numeric" maxlength="6" placeholder="PIN ใหม่ 6 หลัก"><input id="pn2" type="password" inputmode="numeric" maxlength="6" placeholder="PIN ใหม่อีกครั้ง"><button id="pc">เปลี่ยน PIN</button><span id="pr"></span></div></div>
     <div class="card"><h2>ออกจากระบบ</h2><button id="lo">ออกจากระบบ</button> <span class="muted">ปิดหน้านี้แล้วก็ออกเองใน 8 ชั่วโมง</span></div>`;
   const save = async (out) => {
-    const r = await api("POST", "/admin/api/settings", { shopName: $("#sn").value, maxAmount: Number($("#sm").value), port: Number($("#sp").value), backupFolder: $("#sb").value, checkUpdates: $("#su").checked });
+    const r = await api("POST", "/admin/api/settings", { shopName: $("#sn").value, maxAmount: Number($("#sm").value), port: Number($("#sp").value), backupFolder: $("#sb").value, checkUpdates: $("#su").checked, expressFolder: $("#sx").value, showItems: $("#si").checked });
     data = await api("GET", "/admin/api/data");
     return r;
   };

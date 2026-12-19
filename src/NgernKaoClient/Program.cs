@@ -105,11 +105,20 @@ sealed class TrayApp : ApplicationContext
             if (info.Accounts.Count == 0) { Ui.Message("เจ้าของยังไม่ได้ให้เครื่องนี้ใช้บัญชีรับเงินใด — ตั้งที่เครื่องเจ้าของ"); return; }
             if (read.Amount > info.MaxAmount) { Ui.Message("ยอด " + Money.Baht(read.Amount) + " บาท เกินเพดานที่เจ้าของตั้งไว้ (" + Money.Baht(info.MaxAmount) + " บาท) — ไม่สร้าง QR"); return; }
 
+            // The Express folder and "show the items" come from the owner's PC.
+            // Until the owner sets one, a folder set here by an earlier version is still used.
+            var folder = info.ExpressFolder is { Length: > 0 } owners ? owners : cfg.ExpressFolder;
+            bool itemsOn = info.ShowItems ?? cfg.ShowItems;
+            if (info.ExpressFolder is { Length: > 0 } && cfg.ExpressFolder != "")
+            {
+                cfg.ExpressFolder = ""; // set on the owner's PC now: not kept here
+                try { cfg.Save(); } catch { }
+            }
             // The items go to the server for the tablets, and stay here for the extra screen and the slip.
             bool printing = cfg.PrinterName != "" && !info.TabletOnly;
-            bool showItems = cfg.ShowItems && ((customer != null && !info.TabletOnly) || info.Tablets > 0 || info.TabletOnly);
-            var items = read.Kind == "sale" && cfg.ExpressFolder != "" && (showItems || printing)
-                ? Task.Run(() => ExpressData.Read(cfg.ExpressFolder, read.DocNo, read.Amount))
+            bool showItems = itemsOn && ((customer != null && !info.TabletOnly) || info.Tablets > 0 || info.TabletOnly);
+            var items = read.Kind == "sale" && folder != "" && (showItems || printing)
+                ? Task.Run(() => ExpressData.Read(folder, read.DocNo, read.Amount))
                 : null;
 
             var accounts = info.Accounts.Select(a => new Account { Id = a.Id, Name = a.Name, Detail = a.Detail, Mask = a.Mask }).ToList();
@@ -132,6 +141,7 @@ sealed class TrayApp : ApplicationContext
             }
 
             var (bill, itemsWhy) = await TrayKit.Items(items, read);
+            if (folder != "") itemsWhy = itemsWhy.Replace(folder, "โฟลเดอร์ที่ตั้งไว้ที่เครื่องเจ้าของ", StringComparison.OrdinalIgnoreCase); // not shown at the cash desk
             var qr = await server.Qr(new Api.QrRequest(acc.Id, read.Amount, read.DocNo, read.Note, Environment.UserName, Environment.MachineName, AppInfo.Version,
                 bill != null && showItems ? Api.ToDto(bill) : null));
             Log.Write("QR " + qr.QrId + " made " + T());
@@ -141,12 +151,12 @@ sealed class TrayApp : ApplicationContext
                 return;
             }
             var printBill = bill;
-            var printWhy = itemsWhy != "" ? itemsWhy : read.Kind != "sale" ? "ไม่ใช่บิลขาย" : cfg.ExpressFolder == "" ? "ยังไม่ได้ตั้งโฟลเดอร์ข้อมูล Express" : "";
-            var screenBill = cfg.ShowItems && customer != null ? bill : null;
+            var printWhy = itemsWhy != "" ? itemsWhy : read.Kind != "sale" ? "ไม่ใช่บิลขาย" : folder == "" ? "เครื่องเจ้าของยังไม่ได้ตั้งโฟลเดอร์ข้อมูล Express" : "";
+            var screenBill = itemsOn && customer != null ? bill : null;
             var tabletLine = qr.Tablets > 0 ? "QR แสดงบนแท็บเล็ตแล้ว" + (qr.Tablets > 1 ? " " + qr.Tablets + " เครื่อง" : "")
                            : info.TabletOnly ? "⚠ แท็บเล็ตของเครื่องนี้ยังไม่ได้เชื่อมต่อ — ลูกค้าสแกนไม่ได้" : "";
             var shown = new Account { Id = acc.Id, Name = qr.Title, Detail = qr.Detail, Mask = acc.Mask };
-            using var show = new QrForm(qr.Payload, shown, qr.Amount, read.Note, customer, screenBill, cfg.ShowItems && customer != null ? itemsWhy : "",
+            using var show = new QrForm(qr.Payload, shown, qr.Amount, read.Note, customer, screenBill, itemsOn && customer != null ? itemsWhy : "",
                 cfg: cfg, printBill: printBill, printWhy: printWhy, tablet: tabletLine);
             try { show.ShowDialog(); }
             finally
@@ -252,7 +262,7 @@ sealed class SettingsForm : Form
             test.Enabled = true;
         };
 
-        var common = new CommonTabs(tabs, cfg, !cfg.IsSet, "เครื่องแคชเชียร์ของร้านที่ใช้ NgernKaoServer");
+        var common = new CommonTabs(tabs, cfg, !cfg.IsSet, "เครื่องแคชเชียร์ของร้านที่ใช้ NgernKaoServer · โฟลเดอร์ข้อมูล Express ตั้งที่เครื่องเจ้าของ", dataTab: false);
         var result = new Label { Bounds = new Rectangle(S(12), S(512), S(360), S(56)), ForeColor = Red };
         var save = new Button { Text = "บันทึก", Bounds = new Rectangle(S(380), S(518), S(140), S(44)), DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "ยกเลิก", Bounds = new Rectangle(S(530), S(518), S(140), S(44)), DialogResult = DialogResult.Cancel };

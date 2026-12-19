@@ -15,16 +15,19 @@ public sealed class CommonTabs
     readonly List<Screen> extra;
 
     public TabPage DataPage { get; }
+    readonly bool dataTab;
 
-    public CommonTabs(TabControl tabs, LocalSettings cfg, bool newPc, string generalNote = "")
+    // dataTab false: no Express data tab (a cashier PC: the owner sets the folder on NgernKaoServer).
+    public CommonTabs(TabControl tabs, LocalSettings cfg, bool newPc, string generalNote = "", bool dataTab = true)
     {
+        this.dataTab = dataTab;
         int L = S(16), W = S(620);
         TabPage Page(string name) { var t = new TabPage(name) { BackColor = Color.White, UseVisualStyleBackColor = true }; tabs.TabPages.Add(t); return t; }
         Label Hint(string text, int y, int h, int x = -1, int w = -1) =>
             new() { Text = text, ForeColor = Color.DimGray, Font = F(9), Bounds = new Rectangle(x < 0 ? L : x, y, w < 0 ? W : w, h) };
 
         // ---- Express data ----
-        var pData = DataPage = Page("ข้อมูล Express");
+        var pData = DataPage = dataTab ? Page("ข้อมูล Express") : new TabPage("ข้อมูล Express");
         folder = new TextBox { Text = cfg.ExpressFolder, PlaceholderText = "ตัวอย่าง " + LocalSettings.ExampleExpressFolder, Bounds = new Rectangle(L, S(44), S(470), S(28)) };
         var browse = new Button { Text = "เลือก...", Bounds = new Rectangle(S(496), S(42), S(140), S(32)) };
         var folderState = new Label { Bounds = new Rectangle(L, S(78), W, S(26)) };
@@ -152,7 +155,7 @@ public sealed class CommonTabs
     public bool Confirm(IWin32Window owner, TabControl tabs)
     {
         var dir = Folder;
-        if (dir == "" || ExpressData.LooksLikeData(dir)) return true;
+        if (!dataTab || dir == "" || ExpressData.LooksLikeData(dir)) return true;
         tabs.SelectedTab = DataPage;
         return MessageBox.Show(owner, "ไม่พบไฟล์ STCRD.DBF ในโฟลเดอร์นี้หรือโฟลเดอร์ย่อย:\n" + dir + "\n\nจะแสดงและพิมพ์รายการสินค้าไม่ได้ (QR ยังใช้ได้ตามปกติ)\nบันทึกต่อ?",
                                AppInfo.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
@@ -160,8 +163,12 @@ public sealed class CommonTabs
 
     public void ApplyTo(LocalSettings cfg)
     {
-        cfg.ExpressFolder = Folder;
-        cfg.ShowItems = items.Checked;
+        if (dataTab)
+        {
+            cfg.ExpressFolder = Folder;
+            cfg.ShowItems = items.Checked;
+        }
+        // else: the folder is set on the owner's PC; one kept here by an earlier version goes once the owner has set it
         cfg.CustomerScreen = cust.Checked;
         // Keep a chosen screen that is not plugged in now (last item).
         if (screens.SelectedIndex == 0) cfg.CustomerScreenId = "";

@@ -53,6 +53,9 @@ public sealed class ServerSettings
     // A second copy of each daily backup: a USB drive, a second disk or a share ("" = none).
     public string BackupFolder { get; set; } = "";
     public bool CheckUpdates { get; set; } = true;
+    // The Express data folder as the cashier PCs open it (for the items beside the QR), and whether to show them.
+    public string ExpressFolder { get; set; } = "";
+    public bool ShowItems { get; set; } = true;
 }
 
 public sealed class ServerData

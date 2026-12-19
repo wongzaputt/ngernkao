@@ -10,8 +10,10 @@ public static class Api
 
     public sealed record AccountView(string Id, string Name, string Detail, string Mask);
     // Seen: the QRs made before for the bill asked about (GET api/info?doc=…).
+    // ExpressFolder / ShowItems: set by the owner (null from servers before 0.7).
     public sealed record InfoResponse(string DeviceId, string Device, List<AccountView> Accounts, string DefaultAccountId,
-                                      bool TabletOnly, decimal MaxAmount, int Tablets, string Shop, List<SeenView>? Seen = null);
+                                      bool TabletOnly, decimal MaxAmount, int Tablets, string Shop, List<SeenView>? Seen = null,
+                                      string? ExpressFolder = null, bool? ShowItems = null);
     public sealed record SeenView(DateTime At, decimal Amount, string Where);
 
     public sealed record ItemDto(string Name, decimal Qty, string Unit, decimal Price, string Disc, decimal Amount);

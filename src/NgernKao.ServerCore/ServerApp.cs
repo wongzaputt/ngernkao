@@ -244,7 +244,7 @@ public static class ServerApp
         app.MapGet("/admin/api/data", (HttpContext c) => store.Read(d => Results.Json(new
         {
             version = o.Version,
-            settings = new { d.Settings.Port, d.Settings.MaxAmount, d.Settings.ShopName, d.Settings.BackupFolder, d.Settings.CheckUpdates },
+            settings = new { d.Settings.Port, d.Settings.MaxAmount, d.Settings.ShopName, d.Settings.BackupFolder, d.Settings.CheckUpdates, d.Settings.ExpressFolder, d.Settings.ShowItems },
             backup = new
             {
                 folder = Backup.Dir(store.Folder),
@@ -413,6 +413,8 @@ public static class ServerApp
             if (folder != "" && !Path.IsPathFullyQualified(folder)) return Error(400, "โฟลเดอร์สำรองต้องเป็นที่อยู่เต็ม เช่น E:\\สำรองเงินเข้า หรือ \\\\NAS\\backup\\ngernkao");
             if (folder != "" && Path.GetFullPath(folder).StartsWith(Path.GetFullPath(store.Folder), StringComparison.OrdinalIgnoreCase))
                 return Error(400, "โฟลเดอร์สำรองต้องอยู่นอกโฟลเดอร์ข้อมูลของโปรแกรม");
+            var express = (r.ExpressFolder ?? "").Trim().Trim('"');
+            if (express != "" && !Path.IsPathFullyQualified(express)) return Error(400, "โฟลเดอร์ข้อมูล Express ต้องเป็นที่อยู่เต็ม เช่น \\\\SERVER\\EXPRESS\\DATA\\COMPANY69");
             bool moved = false;
             store.Write(d =>
             {
@@ -422,8 +424,10 @@ public static class ServerApp
                 d.Settings.Port = r.Port;
                 d.Settings.BackupFolder = folder;
                 d.Settings.CheckUpdates = r.CheckUpdates;
+                d.Settings.ExpressFolder = express;
+                d.Settings.ShowItems = r.ShowItems;
             });
-            Log("settings-changed", new { r.MaxAmount, r.ShopName, r.Port, backupFolder = folder, r.CheckUpdates });
+            Log("settings-changed", new { r.MaxAmount, r.ShopName, r.Port, backupFolder = folder, r.CheckUpdates, expressFolder = express, r.ShowItems });
             // The owner's folder is tried at once, so a wrong one shows now rather than tomorrow.
             CopyResult? copy = null;
             if (folder != "")
@@ -570,7 +574,7 @@ public static class ServerApp
             var seen = repeats.Of(c.Request.Query["doc"]).Select(h => new Api.SeenView(h.At, h.Amount, h.Where)).ToList();
             return store.Read(d => Results.Json(new Api.InfoResponse(dev.Id, dev.Name,
                 Usable(d, dev).Select(a => new Api.AccountView(a.Id, a.Name, a.Detail, Mask(a.PromptPayId))).ToList(),
-                dev.DefaultAccountId, dev.TabletOnly, d.Settings.MaxAmount, hub.Count(dev.Id), Shop(d), seen), Web));
+                dev.DefaultAccountId, dev.TabletOnly, d.Settings.MaxAmount, hub.Count(dev.Id), Shop(d), seen, d.Settings.ExpressFolder, d.Settings.ShowItems), Web));
         });
 
         app.MapPost("/api/qr", async (HttpContext c) =>
