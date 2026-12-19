@@ -150,8 +150,8 @@ async function home() {
 // ---- accounts ----
 async function accounts() {
   $("#main").innerHTML = `<div class="card"><h2>บัญชีรับเงิน</h2>
-    <p class="muted">เลขพร้อมเพย์อยู่ที่เครื่องนี้เท่านั้น เครื่องแคชเชียร์เห็นแค่ชื่อและเลขที่ปิดบางหลัก ทุกการแก้ไขถูกบันทึกไว้</p>
-    <table><tr><th>ชื่อ</th><th>รายละเอียด</th><th>พร้อมเพย์</th><th>ใช้งาน</th><th></th></tr>
+    <p class="muted">เลขพร้อมเพย์และ QR ร้านค้าอยู่ที่เครื่องนี้เท่านั้น เครื่องแคชเชียร์เห็นแค่ชื่อและเลขที่ปิดบางหลัก ทุกการแก้ไขถูกบันทึกไว้</p>
+    <table><tr><th>ชื่อ</th><th>รายละเอียด</th><th>รับเงินด้วย</th><th>ใช้งาน</th><th></th></tr>
     ${data.accounts.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(a.detail)}</td><td>${esc(a.mask)}</td><td>${a.enabled ? '<span class="pill on">ใช้</span>' : '<span class="pill">ปิด</span>'}</td>
       <td class="r"><button data-test="${a.id}">ทดสอบ QR 1 บาท</button> <button data-edit="${a.id}">แก้ไข</button> <button class="danger" data-del="${a.id}">ลบ</button></td></tr>`).join("") || '<tr><td colspan="5" class="muted">ยังไม่มี</td></tr>'}
     </table><div class="row" style="margin-top:12px"><button class="primary" id="add">+ เพิ่มบัญชี</button></div></div>`;
@@ -170,16 +170,45 @@ async function accounts() {
   });
 }
 function editAccount(a) {
+  const shop = a.promptPayId.indexOf("000201") === 0;
   const m = modal(`<h2>${a.id ? "แก้ไขบัญชี" : "เพิ่มบัญชี"}</h2>
     <div class="row"><label style="width:150px">ชื่อที่แสดง</label><input id="an" style="flex:1" value="${esc(a.name)}" maxlength="80"></div>
     <div class="row"><label style="width:150px">รายละเอียด</label><input id="ad" style="flex:1" value="${esc(a.detail)}" maxlength="120" placeholder="เช่น ธนาคาร … เลขที่บัญชี … (แสดงบนจอเท่านั้น)"></div>
-    <div class="row"><label style="width:150px">พร้อมเพย์</label><input id="ap" style="flex:1" value="${esc(a.promptPayId)}" maxlength="20" placeholder="เบอร์มือถือ / เลข 13 หลัก / e-Wallet 15 หลัก"></div>
+    <div class="row"><label style="width:150px">รับเงินด้วย</label><label><input type="radio" name="ak" value="pp" ${shop ? "" : "checked"}>พร้อมเพย์</label><label><input type="radio" name="ak" value="shop" ${shop ? "checked" : ""}>QR ร้านค้า (K Shop ฯลฯ)</label></div>
+    <div id="kpp"><div class="row"><label style="width:150px">พร้อมเพย์</label><input id="ap" style="flex:1" value="${shop ? "" : esc(a.promptPayId)}" maxlength="20" placeholder="เบอร์มือถือ / เลข 13 หลัก / e-Wallet 15 หลัก"></div>
+      <p class="muted">เงินเข้าบัญชีที่ผูกกับพร้อมเพย์นี้ที่ธนาคาร หลังบันทึกให้กด "ทดสอบ QR 1 บาท" ตรวจชื่อบัญชีผู้รับ</p></div>
+    <div id="kqr"><div class="row"><label style="width:150px">รูป QR ร้านค้า</label><input type="file" id="aq" accept="image/*"><span class="muted">รูปที่บันทึกจากแอปธนาคาร</span></div>
+      <div class="row"><label style="width:150px">หรือข้อความ QR</label><textarea id="at" style="flex:1;height:64px;font-family:Consolas,monospace;font-size:12px" maxlength="512" placeholder="000201…">${shop ? esc(a.promptPayId) : ""}</textarea></div>
+      <div id="asum" class="muted"></div>
+      <p class="muted">ลูกค้าสแกน QR ร้านค้าเดิมที่ใส่ยอดให้ เงินเข้าตามที่ธนาคารผูกไว้และขึ้นในแอปร้านค้า ใส่เลขที่บิลลงไปไม่ได้ หลังบันทึกให้กด "ทดสอบ QR 1 บาท" ตรวจชื่อผู้รับ</p></div>
     <div class="row"><label><input type="checkbox" id="ae" ${a.enabled ? "checked" : ""}>ใช้งาน</label></div>
-    <p class="muted">เงินเข้าบัญชีที่ผูกกับพร้อมเพย์นี้ที่ธนาคาร หลังบันทึกให้กด "ทดสอบ QR 1 บาท" ตรวจชื่อบัญชีผู้รับ</p>
     <div class="row"><button class="primary" id="as">บันทึก</button><span id="am" class="bad"></span></div>`);
+  const isShop = () => m.querySelector('input[name="ak"]:checked').value === "shop";
+  const show = () => { m.querySelector("#kpp").style.display = isShop() ? "none" : ""; m.querySelector("#kqr").style.display = isShop() ? "" : "none"; };
+  m.querySelectorAll('input[name="ak"]').forEach(r => r.onchange = show);
+  show();
+  const check = async () => {
+    const t = m.querySelector("#at").value.trim(), out = m.querySelector("#asum");
+    if (!t) { out.className = "muted"; out.textContent = ""; return; }
+    try { const r = await api("POST", "/admin/api/payee", { value: t }); out.className = "ok"; out.textContent = "✓ " + r.summary; }
+    catch (e) { out.className = "bad"; out.textContent = "✗ " + e.message; }
+  };
+  m.querySelector("#at").oninput = check;
+  check();
+  m.querySelector("#aq").onchange = async () => {
+    const f = m.querySelector("#aq").files[0], out = m.querySelector("#asum");
+    if (!f) return;
+    out.className = "muted"; out.textContent = "กำลังอ่าน QR...";
+    const r = await fetch("/admin/api/read-qr", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-NgernKao": "1" }, body: f, credentials: "same-origin" });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { out.className = "bad"; out.textContent = "✗ " + ((j && j.error) || ("ผิดพลาด " + r.status)); return; }
+    m.querySelector("#at").value = j.text;
+    check();
+  };
   m.querySelector("#as").onclick = async () => {
     try {
-      await api("POST", "/admin/api/accounts", { id: a.id, name: m.querySelector("#an").value, detail: m.querySelector("#ad").value, promptPayId: m.querySelector("#ap").value, enabled: m.querySelector("#ae").checked });
+      await api("POST", "/admin/api/accounts", { id: a.id, name: m.querySelector("#an").value, detail: m.querySelector("#ad").value,
+        promptPayId: isShop() ? m.querySelector("#at").value.trim() : m.querySelector("#ap").value, enabled: m.querySelector("#ae").checked });
       m.remove(); await load();
     } catch (e) { m.querySelector("#am").textContent = e.message; }
   };

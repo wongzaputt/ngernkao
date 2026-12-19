@@ -284,6 +284,36 @@ PinLock.Iterations = 2000; // fast checks; the program keeps its slow default
     Check(TabletServer.Rank(ip("172.32.0.1")) == 2 && TabletServer.Rank(ip("100.63.0.1")) == 2 && TabletServer.Rank(ip("100.127.255.1")) == 1, "address ranges");
 }
 
+// ---- shop QR (bill payment, tag 30) ----
+{
+    static string Tlv(string t, string v) => t + v.Length.ToString("00") + v;
+    var body = Tlv("00", "01") + Tlv("01", "11") + Tlv("30", Tlv("00", ShopQr.AidBill) + Tlv("01", "099999999999901") + Tlv("02", "000000001234567") + Tlv("03", "REF2TEST0001")) +
+               Tlv("53", "764") + Tlv("58", "TH") + Tlv("59", "SAMPLE SHOP") + "6304";
+    var tpl = body + PromptPay.Crc16(body).ToString("X4");
+    var q = ShopQr.Parse(tpl, out var why);
+    Check(q != null && q.IsBill && q.Biller == "099999999999901" && q.Ref1 == "000000001234567" && q.Ref2 == "REF2TEST0001", "shop QR read: " + why);
+    var pay = q!.Payload(1250.5m);
+    Check(pay.Contains("5303764" + "54071250.50" + "5802TH"), "amount placed in tag order: " + pay);
+    Check(pay.EndsWith(PromptPay.Crc16(pay[..^4]).ToString("X4")) && ShopQr.Parse(pay, out _) != null, "new CRC");
+    Check(pay.Replace("54071250.50", "") [..^8] == tpl[..^8], "every other field kept");
+    var with5 = ShopQr.Parse(q.Payload(5m), out _)!.Payload(7m);
+    Check(with5.Contains("54047.00") && !with5.Contains("54045.00"), "an amount already in the QR is replaced");
+    Check(ShopQr.Parse(tpl[..^1] + (tpl[^1] == '0' ? '1' : '0'), out var crcWhy) == null && crcWhy.Contains("CRC"), "wrong CRC refused");
+    Check(ShopQr.Parse("000201010211" + "5303840" + "6304", out _) == null, "too short / not a payment refused");
+    Check(Payee.TryNormalize("  " + tpl + "\n", out var stored, out _) && stored == tpl, "payee: shop QR kept as text");
+    Check(Payee.TryNormalize("081-234-5678", out var digits, out _) && digits == "0812345678", "payee: PromptPay as before");
+    Equal("QR ร้านค้า ···0001", Payee.Label(tpl), "shop QR label");
+    Equal(pay, Payee.Payload(tpl, 1250.5m), "payee payload");
+    var acct = new Account { Name = "x", PromptPayId = tpl };
+    Check(acct.PayTo.StartsWith("QR ร้านค้า") && new Account { Mask = "QR ร้านค้า ···4567" }.PayTo == "QR ร้านค้า ···4567" && new Account { Mask = "08x-xxx-5678" }.PayTo == "พร้อมเพย์ 08x-xxx-5678", "labels on cashier PCs");
+    // a shop QR with a PromptPay ID inside (tag 29)
+    var b29 = Tlv("00", "01") + Tlv("01", "11") + Tlv("29", Tlv("00", ShopQr.AidPromptPay) + Tlv("01", "0066812345678")) + Tlv("53", "764") + Tlv("58", "TH") + "6304";
+    var t29 = b29 + PromptPay.Crc16(b29).ToString("X4");
+    Check(ShopQr.Parse(t29, out _) is { Kind: "promptpay", Id: "0066812345678" }, "shop QR with PromptPay inside");
+    Check(Payee.Payload(t29, 10m).Contains("540510.00") && ShopQr.Parse(Payee.Payload(t29, 10m), out _) != null, "tag 29 shop QR gets the amount");
+    ShopQrSample.Text = tpl;
+}
+
 // ---- new release ----
 Check(UpdateCheck.IsNewer("0.5.0", "0.4.1") && UpdateCheck.IsNewer("v0.10.0", "0.9.9") && !UpdateCheck.IsNewer("0.4.1", "0.4.1") && !UpdateCheck.IsNewer("0.4.0", "0.4.1"), "version compare");
 Check(!UpdateCheck.IsNewer("abc", "0.4.1") && UpdateCheck.IsNewer("0.5.0", "0.4.1+abc123"), "version compare: odd versions");
@@ -347,3 +377,5 @@ static class TestDbf
         w.Write((byte)0x1A);
     }
 }
+
+static class ShopQrSample { public static string Text = ""; }

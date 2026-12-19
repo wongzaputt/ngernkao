@@ -19,7 +19,7 @@ public sealed class Config : LocalSettings
 
     protected override void Loaded()
     {
-        Accounts.RemoveAll(a => a == null || !PromptPay.TryNormalize(a.PromptPayId, out _, out PromptPayKind _, out _));
+        Accounts.RemoveAll(a => a == null || !Payee.TryNormalize(a.PromptPayId, out _, out _));
         if (DefaultAccount < 0) DefaultAccount = 0;
         if (TabletPort is < 1024 or > 65535) TabletPort = DefaultTabletPort;
     }

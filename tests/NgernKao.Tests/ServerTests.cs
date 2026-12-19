@@ -15,7 +15,7 @@ static class ServerTests
     public static async Task Run(Action<bool, string> check)
     {
         var dir = Path.Combine(Path.GetTempPath(), "ngk-server-" + Guid.NewGuid().ToString("N"));
-        await using var app = ServerApp.Build(new ServerOptions { DataFolder = dir, Urls = "http://127.0.0.1:0", QrSvg = p => "<svg>" + p + "</svg>", Version = "test", Background = false });
+        await using var app = ServerApp.Build(new ServerOptions { DataFolder = dir, Urls = "http://127.0.0.1:0", QrSvg = p => "<svg>" + p + "</svg>", Version = "test", Background = false, ReadQr = b => Encoding.UTF8.GetString(b) == "PICTURE" ? ShopQrSample.Text : null });
         await app.StartAsync();
         var url = app.Urls.First();
         var port = new Uri(url).Port;
@@ -77,6 +77,24 @@ static class ServerTests
         var acc1 = a1!["id"]!.GetValue<string>();
         check((await admin.SendAsync(A(HttpMethod.Post, "/admin/api/accounts", new { name = "x", promptPayId = "123", enabled = true }))).StatusCode == HttpStatusCode.BadRequest, "server: bad PromptPay refused");
         var a2 = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/accounts", new { name = "บัญชีสอง", detail = "", promptPayId = "0105512399991", enabled = true })));
+        // a shop QR: read from a picture, checked, kept, the 1-baht test made from it
+        var pic = A(HttpMethod.Post, "/admin/api/read-qr");
+        pic.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("PICTURE"));
+        var read = await Json(await admin.SendAsync(pic));
+        check(read!["text"]!.GetValue<string>() == ShopQrSample.Text, "server: shop QR read from a picture");
+        var nopic = A(HttpMethod.Post, "/admin/api/read-qr");
+        nopic.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("CAT"));
+        check((await admin.SendAsync(nopic)).StatusCode == HttpStatusCode.BadRequest, "server: no QR in the picture");
+        var sum = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/payee", new { value = ShopQrSample.Text })));
+        check(sum!["summary"]!.GetValue<string>().Contains("Biller 099999999999901"), "server: shop QR summary");
+        check((await admin.SendAsync(A(HttpMethod.Post, "/admin/api/payee", new { value = ShopQrSample.Text[..^1] + "Z" }))).StatusCode == HttpStatusCode.BadRequest, "server: broken shop QR refused");
+        var a3 = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/accounts", new { name = "QR ร้าน", detail = "", promptPayId = ShopQrSample.Text, enabled = true })));
+        var a3id = a3!["id"]!.GetValue<string>();
+        var t3 = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/accounts/" + a3id + "/test")));
+        check(t3!["svg"]!.GetValue<string>().Contains("30") && t3["svg"]!.GetValue<string>().Contains("54041.00") && t3["svg"]!.GetValue<string>().Contains("A000000677010112"), "server: 1-baht test from the shop QR");
+        var acc3 = (await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/data"))))!["accounts"]!.AsArray().First(x => x!["id"]!.GetValue<string>() == a3id)!;
+        check(acc3["mask"]!.GetValue<string>() == "QR ร้านค้า ···0001", "server: shop QR masked");
+        check((await admin.SendAsync(A(HttpMethod.Delete, "/admin/api/accounts/" + a3id))).IsSuccessStatusCode, "server: shop QR account removed");
         var acc2 = a2!["id"]!.GetValue<string>();
         var test = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/accounts/" + acc1 + "/test")));
         check(test!["svg"]!.GetValue<string>().Contains(PromptPay.Payload("0812345678", 1m)), "server: test QR of 1 baht");

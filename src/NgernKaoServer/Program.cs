@@ -48,7 +48,7 @@ static class Program
     static WebApplication Web(Action<WebApplicationBuilder>? configure = null) =>
         ServerApp.Build(new ServerOptions
         {
-            DataFolder = DataFolder, Urls = "http://0.0.0.0:" + Port, QrSvg = Ui.QrSvg, Version = AppInfo.Version, Configure = configure,
+            DataFolder = DataFolder, Urls = "http://0.0.0.0:" + Port, QrSvg = Ui.QrSvg, ReadQr = QrReader.Read, Version = AppInfo.Version, Configure = configure,
         });
 
     // As a Windows service (LocalSystem): its log in <data folder>\logs.
@@ -149,7 +149,7 @@ sealed class TrayApp : ApplicationContext
         {
             try
             {
-                web = ServerApp.Build(new ServerOptions { DataFolder = Program.DataFolder, Urls = "http://0.0.0.0:" + port, QrSvg = Ui.QrSvg, Version = AppInfo.Version });
+                web = ServerApp.Build(new ServerOptions { DataFolder = Program.DataFolder, Urls = "http://0.0.0.0:" + port, QrSvg = Ui.QrSvg, ReadQr = QrReader.Read, Version = AppInfo.Version });
                 web.StartAsync().GetAwaiter().GetResult();
                 Log.Write("server started in the tray " + AppInfo.Version + " on port " + port);
             }

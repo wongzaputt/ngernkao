@@ -43,7 +43,7 @@ public sealed class ConfirmForm : Form
             var a = accounts[i];
             var r = new RadioButton
             {
-                Text = (i < 9 ? (i + 1) + ". " : "") + a.Name + "\nพร้อมเพย์ " + a.Masked + (a.Detail != "" ? " · " + a.Detail : ""),
+                Text = (i < 9 ? (i + 1) + ". " : "") + a.Name + "\n" + a.PayTo + (a.Detail != "" ? " · " + a.Detail : ""),
                 Font = F(12),
                 AutoSize = false,
                 Bounds = new Rectangle(S(10), S(4) + i * rowH, box.Width - S(24) - (box.AutoScroll ? SystemInformation.VerticalScrollBarWidth : 0), rowH - S(4)),
@@ -154,7 +154,7 @@ public sealed class QrForm : Form
         int w = ClientSize.Width;
 
         var title = new Label { Text = (test ? "ทดสอบ: " : "") + account.Name, Font = F(18, FontStyle.Bold), AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(10), S(10), w - S(20), S(40)) };
-        var acc = new Label { Text = (account.Detail != "" ? account.Detail : "พร้อมเพย์ " + account.Masked) + (fingerprint != "" ? " · รหัสชุดบัญชี " + fingerprint : ""), Font = F(12), ForeColor = Color.DimGray, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(10), S(50), w - S(20), S(26)) };
+        var acc = new Label { Text = (account.Detail != "" ? account.Detail : account.PayTo) + (fingerprint != "" ? " · รหัสชุดบัญชี " + fingerprint : ""), Font = F(12), ForeColor = Color.DimGray, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(10), S(50), w - S(20), S(26)) };
         Control pic = payload != null
             ? new PictureBox { Image = QrBitmap(payload, qrSize), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle((w - qrSize) / 2, S(80), qrSize, qrSize) }
             : new Label { Text = "📱\nให้ลูกค้าสแกน QR\nที่แท็บเล็ต", Font = F(26, FontStyle.Bold), ForeColor = Teal, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(S(20), S(80), w - S(40), qrSize) };

@@ -21,6 +21,8 @@ public sealed class ServerOptions
     // Draws a QR as SVG (QRCoder in the program; anything in tests).
     public required Func<string, string> QrSvg { get; init; }
     public string Version { get; init; } = "";
+    // Reads a QR in a picture (the shop QR from the bank's app); null = none found.
+    public Func<byte[], string?>? ReadQr { get; init; }
     // The daily backup and the daily look for a new release (off in tests).
     public bool Background { get; init; } = true;
     // E.g. run as a Windows service.
@@ -107,7 +109,7 @@ public static class ServerApp
         return host is "localhost" or "127.0.0.1" or "[::1]" or "::1";
     }
 
-    static string Mask(string id) => PromptPay.Mask(id);
+    static string Mask(string id) => Account.MaskOf(id);
 
     static string Shop(ServerData d) =>
         d.Settings.ShopName != "" ? d.Settings.ShopName : d.Accounts.FirstOrDefault(a => a.Enabled)?.Name ?? "เงินเข้า";
@@ -265,7 +267,7 @@ public static class ServerApp
         {
             var r = await Body<SrvAccount>(c);
             if (r == null || (r.Name ?? "").Trim() == "") return Error(400, "ใส่ชื่อบัญชี");
-            if (!PromptPay.TryNormalize(r.PromptPayId, out var digits, out PromptPayKind _, out var why)) return Error(400, why);
+            if (!Payee.TryNormalize(r.PromptPayId, out var digits, out var why)) return Error(400, why);
             SrvAccount? before = null;
             string id = r.Id;
             store.Write(d =>
@@ -316,7 +318,7 @@ public static class ServerApp
         {
             var a = store.Read(d => d.Accounts.FirstOrDefault(x => x.Id == id));
             if (a == null) return Error(404, "ไม่พบบัญชี");
-            return Results.Json(new { svg = o.QrSvg(PromptPay.Payload(a.PromptPayId, 1m)) });
+            return Results.Json(new { svg = o.QrSvg(Payee.Payload(a.PromptPayId, 1m)) });
         });
 
         app.MapPost("/admin/api/pair-code", () =>
@@ -431,6 +433,29 @@ public static class ServerApp
                 status.Copy = copy = Backup.CopyTo(zip, folder);
             }
             return Results.Json(new { copy, moved });
+        });
+
+        app.MapPost("/admin/api/payee", async (HttpContext c) =>
+        {
+            var r = await Body<PayeeRequest>(c) ?? new(null);
+            if (!Payee.IsShopQr(r.Value))
+                return PromptPay.TryNormalize(r.Value, out var d, out PromptPayKind _, out var w) ? Results.Json(new { summary = "พร้อมเพย์ " + d }, Web) : Error(400, w);
+            var q = ShopQr.Parse(r.Value, out var why);
+            return q == null ? Error(400, why) : Results.Json(new { summary = q.Summary }, Web);
+        });
+
+        // The picture itself is the body.
+        app.MapPost("/admin/api/read-qr", async (HttpContext c) =>
+        {
+            if (o.ReadQr == null) return Error(400, "เครื่องนี้อ่าน QR จากรูปไม่ได้ — วางข้อความ QR แทน");
+            var size = c.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (size is { IsReadOnly: false }) size.MaxRequestBodySize = 20 << 20;
+            using var ms = new MemoryStream();
+            await c.Request.Body.CopyToAsync(ms);
+            var text = ms.Length == 0 ? null : o.ReadQr(ms.ToArray());
+            if (text == null) return Error(400, "หา QR ในรูปไม่เจอ — ลองครอปรูปให้เหลือแต่ QR หรือใช้รูปที่ชัดกว่านี้");
+            if (!ShopQr.Looks(text)) return Error(400, "QR ในรูปไม่ใช่ QR รับเงิน (ไม่ขึ้นต้นด้วย 000201)");
+            return Results.Json(new { text }, Web);
         });
 
         app.MapPost("/admin/api/backup", () =>
@@ -561,7 +586,7 @@ public static class ServerApp
             string Cut(string? s, int n) => (s ?? "").Length > n ? s![..n] : s ?? "";
             var doc = Cut(r.DocNo, 30);
             var note = Cut(r.Note, 60);
-            var payload = PromptPay.Payload(acc.PromptPayId, r.Amount);
+            var payload = Payee.Payload(acc.PromptPayId, r.Amount);
             var qrId = Store.NewId("q");
             int repeat = repeats.Add(doc, DateTime.Now, r.Amount, dev.Name);
             Log("qr", new
@@ -646,6 +671,7 @@ public static class ServerApp
         _ => t,
     };
 
+    public sealed record PayeeRequest(string? Value);
     public sealed record LogRow(long Seq, string At, string Type, string Device, string User, string Doc, decimal? Amount, string Account, string Mask, string Detail);
 
     // The log between two dates (yyyy-MM-dd, both included), with the chain's problems.

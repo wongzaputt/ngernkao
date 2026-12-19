@@ -191,7 +191,7 @@ sealed class TrayApp : ApplicationContext
             }
             var now = Vault.Read(cfg);
             if (now.Problem != "" || now.Fingerprint != vault.Fingerprint) { Ui.Message(now.Problem != "" ? now.Problem : "บัญชีรับเงินเปลี่ยนไประหว่างยืนยัน — กดใหม่อีกครั้ง"); return; }
-            var payload = PromptPay.Payload(acc.PromptPayId, read.Amount);
+            var payload = Payee.Payload(acc.PromptPayId, read.Amount);
             int repeat = 0;
             try
             {

@@ -149,7 +149,7 @@ sealed class SettingsForm : Form
             int i = list.SelectedIndex;
             if (i < 0) return;
             var a = accounts[i];
-            using var f = new QrForm(PromptPay.Payload(a.PromptPayId, 1m), a, 1m, test: true);
+            using var f = new QrForm(Payee.Payload(a.PromptPayId, 1m), a, 1m, test: true);
             f.ShowDialog(this);
         };
         unlock.Click += (_, _) => Unlock();
@@ -306,8 +306,9 @@ sealed class SettingsForm : Form
     }
 }
 
-// One account: the name, the account detail and the PromptPay ID, checked
-// before it is kept.
+// One account: the name, the account detail, and where the money goes: a
+// PromptPay ID, or a shop QR (K Shop and the like) pasted as text or read
+// from a picture. Checked before it is kept.
 sealed class AccountForm : Form
 {
     public Account Result { get; private set; } = new();
@@ -321,43 +322,106 @@ sealed class AccountForm : Form
         ShowInTaskbar = false;
         TopMost = true;
         Font = F(11);
-        ClientSize = new Size(S(560), S(372));
-        int L = S(20), W = S(520);
+        ClientSize = new Size(S(580), S(500));
+        int L = S(20), W = S(540);
 
         var l1 = new Label { Text = "ชื่อที่แสดง (เช่น ชื่อร้าน หรือชื่อบัญชี)", Bounds = new Rectangle(L, S(16), W, S(24)) };
         var name = new TextBox { Text = a.Name, Bounds = new Rectangle(L, S(42), W, S(28)), MaxLength = 80 };
         var l2 = new Label { Text = "รายละเอียดบัญชี (ไม่บังคับ แสดงบนจอเท่านั้น เช่น ธนาคาร … เลขที่บัญชี …)", Bounds = new Rectangle(L, S(82), W, S(24)) };
         var detail = new TextBox { Text = a.Detail, Bounds = new Rectangle(L, S(108), W, S(28)), MaxLength = 120 };
-        var l3 = new Label { Text = "พร้อมเพย์ (เบอร์มือถือ 10 หลัก / เลขผู้เสียภาษีหรือบัตรประชาชน 13 หลัก / e-Wallet 15 หลัก)", Bounds = new Rectangle(L, S(148), W, S(44)) };
-        var id = new TextBox { Text = a.PromptPayId, Bounds = new Rectangle(L, S(194), S(300), S(28)), MaxLength = 20 };
-        var kind = new Label { Bounds = new Rectangle(S(330), S(194), S(210), S(28)), ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft };
-        var note = new Label
-        {
-            Text = "เงินเข้าบัญชีที่ผูกกับพร้อมเพย์นี้ที่ธนาคาร ไม่ใช่เลขบัญชีที่พิมพ์ด้านบน · หลังบันทึกให้กด \"ทดสอบสแกน QR 1 บาท\" ตรวจชื่อบัญชีผู้รับ",
-            ForeColor = Color.FromArgb(180, 83, 9), Font = F(9), Bounds = new Rectangle(L, S(230), W, S(40)),
-        };
-        var error = new Label { Bounds = new Rectangle(L, S(272), W, S(28)), ForeColor = Red };
-        var ok = new Button { Text = "ตกลง", Bounds = new Rectangle(S(260), S(310), S(130), S(44)), DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "ยกเลิก", Bounds = new Rectangle(S(410), S(310), S(130), S(44)), DialogResult = DialogResult.Cancel };
-        Controls.AddRange([l1, name, l2, detail, l3, id, kind, note, error, ok, cancel]);
+
+        bool shop = Payee.IsShopQr(a.PromptPayId);
+        var byId = new RadioButton { Text = "พร้อมเพย์", Checked = !shop, Bounds = new Rectangle(L, S(148), S(140), S(28)) };
+        var byShop = new RadioButton { Text = "QR ร้านค้า (K Shop ฯลฯ)", Checked = shop, Bounds = new Rectangle(S(170), S(148), S(300), S(28)) };
+
+        // PromptPay
+        var l3 = new Label { Text = "เบอร์มือถือ 10 หลัก / เลขผู้เสียภาษีหรือบัตรประชาชน 13 หลัก / e-Wallet 15 หลัก", Bounds = new Rectangle(L, S(184), W, S(24)) };
+        var id = new TextBox { Text = shop ? "" : a.PromptPayId, Bounds = new Rectangle(L, S(210), S(300), S(28)), MaxLength = 20 };
+        var kind = new Label { Bounds = new Rectangle(S(330), S(210), S(230), S(28)), ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft };
+
+        // Shop QR
+        var l4 = new Label { Text = "เลือกรูป QR ร้านค้าที่บันทึกจากแอปธนาคาร หรือวางข้อความ QR (ขึ้นต้นด้วย 000201)", Bounds = new Rectangle(L, S(184), W, S(24)) };
+        var pick = new Button { Text = "เลือกรูป QR...", Bounds = new Rectangle(L, S(210), S(170), S(32)) };
+        var paste = new Button { Text = "วางรูปจากคลิปบอร์ด", Bounds = new Rectangle(S(200), S(210), S(190), S(32)) };
+        var text = new TextBox { Text = shop ? a.PromptPayId : "", Multiline = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 9F), Bounds = new Rectangle(L, S(248), W, S(56)), MaxLength = 512 };
+        var summary = new Label { Bounds = new Rectangle(L, S(306), W, S(46)), ForeColor = Color.DimGray };
+
+        var note = new Label { ForeColor = Color.FromArgb(180, 83, 9), Font = F(9), Bounds = new Rectangle(L, S(356), W, S(48)) };
+        var error = new Label { Bounds = new Rectangle(L, S(404), W, S(28)), ForeColor = Red };
+        var ok = new Button { Text = "ตกลง", Bounds = new Rectangle(S(280), S(440), S(130), S(44)), DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "ยกเลิก", Bounds = new Rectangle(S(430), S(440), S(130), S(44)), DialogResult = DialogResult.Cancel };
+        Controls.AddRange([l1, name, l2, detail, byId, byShop, l3, id, kind, l4, pick, paste, text, summary, note, error, ok, cancel]);
         AcceptButton = ok;
         CancelButton = cancel;
 
+        void Show()
+        {
+            bool s = byShop.Checked;
+            foreach (var c in new Control[] { l3, id, kind }) c.Visible = !s;
+            foreach (var c in new Control[] { l4, pick, paste, text, summary }) c.Visible = s;
+            note.Text = s
+                ? "QR ที่ลูกค้าสแกนเป็น QR ร้านค้าเดิมที่ใส่ยอดให้ เงินเข้าตามที่ธนาคารผูกไว้ และขึ้นในแอปร้านค้า ใส่เลขที่บิลลงไปไม่ได้ · หลังบันทึกให้กด \"ทดสอบสแกน QR 1 บาท\" ตรวจชื่อผู้รับ"
+                : "เงินเข้าบัญชีที่ผูกกับพร้อมเพย์นี้ที่ธนาคาร ไม่ใช่เลขบัญชีที่พิมพ์ด้านบน · หลังบันทึกให้กด \"ทดสอบสแกน QR 1 บาท\" ตรวจชื่อบัญชีผู้รับ";
+            AcceptButton = s && text.Focused ? null : ok;
+        }
         void ShowKind()
         {
             kind.Text = PromptPay.TryNormalize(id.Text, out _, out PromptPayKind k, out _)
                 ? k switch { PromptPayKind.Phone => "✓ เบอร์มือถือ", PromptPayKind.TaxId => "✓ เลข 13 หลัก", _ => "✓ e-Wallet" }
                 : "";
         }
+        void ShowSummary()
+        {
+            if (text.Text.Trim() == "") { summary.ForeColor = Color.DimGray; summary.Text = ""; return; }
+            var q = ShopQr.Parse(text.Text, out var why);
+            summary.ForeColor = q != null ? Green : Red;
+            summary.Text = q != null ? "✓ " + q.Summary : "✗ " + why;
+        }
+        void FromImage(Image? img)
+        {
+            if (img == null) { error.Text = "✗ ไม่มีรูปในคลิปบอร์ด — คัดลอกรูป QR ก่อน"; return; }
+            var t = QrReader.Read(img);
+            if (t == null) { error.Text = "✗ หา QR ในรูปไม่เจอ — ลองครอปรูปให้เหลือแต่ QR หรือใช้รูปที่ชัดกว่านี้"; return; }
+            error.Text = "";
+            text.Text = t;
+        }
+        pick.Click += (_, _) =>
+        {
+            using var d = new OpenFileDialog { Title = "เลือกรูป QR ร้านค้า", Filter = "รูปภาพ|*.png;*.jpg;*.jpeg;*.bmp;*.gif|ทุกไฟล์|*.*" };
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            try { using var img = Image.FromFile(d.FileName); FromImage(img); }
+            catch (Exception e) { error.Text = "✗ เปิดรูปไม่ได้: " + e.Message; }
+        };
+        paste.Click += (_, _) =>
+        {
+            try
+            {
+                if (Clipboard.ContainsImage()) { using var img = Clipboard.GetImage(); FromImage(img); }
+                else if (Clipboard.ContainsText() && ShopQr.Looks(Clipboard.GetText())) text.Text = Clipboard.GetText().Trim();
+                else FromImage(null);
+            }
+            catch (Exception e) { error.Text = "✗ " + e.Message; }
+        };
+        byId.CheckedChanged += (_, _) => Show();
+        text.GotFocus += (_, _) => Show();
+        text.LostFocus += (_, _) => Show();
         id.TextChanged += (_, _) => ShowKind();
+        text.TextChanged += (_, _) => ShowSummary();
+        Show();
         ShowKind();
+        ShowSummary();
 
         FormClosing += (_, e) =>
         {
             if (DialogResult != DialogResult.OK) return;
             if (name.Text.Trim() == "") { error.Text = "✗ ใส่ชื่อที่แสดง"; e.Cancel = true; return; }
-            if (!PromptPay.TryNormalize(id.Text, out var digits, out PromptPayKind _, out var why)) { error.Text = "✗ " + why; e.Cancel = true; return; }
-            Result = new Account { Name = name.Text.Trim(), Detail = detail.Text.Trim(), PromptPayId = digits };
+            string stored, why;
+            if (byShop.Checked && text.Text.Trim() == "") { stored = ""; why = "เลือกรูป QR ร้านค้า หรือวางข้อความ QR"; }
+            else if (byShop.Checked && !ShopQr.Looks(text.Text)) { stored = ""; why = "ข้อความ QR ร้านค้าต้องขึ้นต้นด้วย 000201…"; }
+            else if (!byShop.Checked && ShopQr.Looks(id.Text)) { stored = ""; why = "นี่คือข้อความ QR ร้านค้า — เลือก \"QR ร้านค้า\" ด้านบน"; }
+            else Payee.TryNormalize(byShop.Checked ? text.Text : id.Text, out stored, out why);
+            if (stored == "") { error.Text = "✗ " + why; e.Cancel = true; return; }
+            Result = new Account { Name = name.Text.Trim(), Detail = detail.Text.Trim(), PromptPayId = stored };
         };
     }
 }
