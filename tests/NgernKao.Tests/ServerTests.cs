@@ -120,7 +120,8 @@ static class ServerTests
 
         // ---- a tablet ----
         var tab = await Json(await admin.SendAsync(A(HttpMethod.Post, "/admin/api/devices/" + devId + "/tablets", new { name = "iPad" })));
-        var link = tab!["links"]![0]!.GetValue<string>();
+        var link = tab!["links"]![0]!["url"]!.GetValue<string>();
+        check(tab["links"]![0]!["svg"]!.GetValue<string>().Contains(link), "server: a QR for each tablet link");
         var tkey = link[(link.IndexOf("?k=") + 3)..];
         var tablet = new HttpClient { BaseAddress = new Uri(url), Timeout = TimeSpan.FromSeconds(20) };
         check((await tablet.GetAsync("/t/?k=wrong")).StatusCode == HttpStatusCode.Forbidden, "server: tablet page needs its key");

@@ -247,6 +247,15 @@ PinLock.Iterations = 2000; // fast checks; the program keeps its slow default
     try { Directory.Delete(logDir, true); } catch { }
 }
 
+// ---- tablet links: the shop network before Tailscale / VPN ----
+{
+    static System.Net.IPAddress ip(string s) => System.Net.IPAddress.Parse(s);
+    var ordered = TabletServer.Order([(ip("100.101.5.7"), "Tailscale"), (ip("172.20.1.4"), "vEthernet"), (ip("192.168.100.25"), "Wi-Fi"), (ip("8.8.8.8"), "x"), (ip("10.0.0.9"), "LAN2")]);
+    Equal("192.168.100.25", ordered[1].Address.ToString(), "shop network kept in Windows' order");
+    Check(ordered.Take(3).All(x => TabletServer.Rank(x.Address) == 0) && ordered[3].Network == "Tailscale" && ordered[4].Network == "x", "LAN first, then Tailscale, then others: " + string.Join(", ", ordered.Select(x => x.Address)));
+    Check(TabletServer.Rank(ip("172.32.0.1")) == 2 && TabletServer.Rank(ip("100.63.0.1")) == 2 && TabletServer.Rank(ip("100.127.255.1")) == 1, "address ranges");
+}
+
 await ServerTests.Run(Check);
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

@@ -176,7 +176,7 @@ function editAccount(a) {
 
 // ---- devices ----
 async function devices() {
-  const links = data.links.length ? data.links.map(l => "<code>" + esc(l.replace("/t/", "")) + "</code>").join(" ") : '<span class="bad">ไม่พบเครือข่าย</span>';
+  const links = data.links.length ? data.links.map(l => "<code>" + esc(l.url.replace("/t/", "")) + "</code> <span class=\"muted\">" + esc(l.label) + "</span>").join(" · ") : '<span class="bad">ไม่พบเครือข่าย</span>';
   $("#main").innerHTML = `<div class="card"><h2>เพิ่มเครื่องแคชเชียร์</h2>
       <p>ที่เครื่องแคชเชียร์ เปิด <b>NgernKaoClient</b> → ตั้งค่า → แท็บ "เครื่องเจ้าของ" ใส่ที่อยู่ ${links} แล้วใส่รหัสจับคู่</p>
       <div class="row"><button class="primary" id="code">สร้างรหัสจับคู่</button>
@@ -217,8 +217,11 @@ async function devices() {
       try {
         const r = await api("POST", "/admin/api/devices/" + id + "/tablets", { name });
         await load();
-        modal(`<h2>ลิงก์ของแท็บเล็ต</h2><div class="qr">${r.svg}</div>
-          <p>สแกน QR นี้ด้วยกล้องของแท็บเล็ต หรือพิมพ์ลิงก์ใน Safari / Chrome:</p>${r.links.map(l => "<p><code>" + esc(l) + "</code></p>").join("")}
+        modal(`<h2>ลิงก์ของแท็บเล็ต</h2>
+          <p>สแกน QR ของ<b>แลนร้าน</b>ด้วยกล้องของแท็บเล็ต (ต่อ Wi-Fi วงเดียวกับเครื่องนี้) หรือพิมพ์ลิงก์ใน Safari / Chrome</p>
+          ${r.links.length ? r.links.map((l, i) => `<div class="row" style="align-items:flex-start;${i ? "border-top:1px solid #e5e7eb;padding-top:10px" : ""}">
+              <div class="qr" style="${i ? "zoom:.6" : ""}">${l.svg}</div>
+              <div><b class="${l.lan ? "ok" : ""}">${esc(l.label)}</b><p><code>${esc(l.url)}</code></p></div></div>`).join("") : '<p class="bad">ไม่พบเครือข่าย</p>'}
           <p class="muted">ลิงก์นี้แสดงครั้งเดียว (มีรหัสอยู่ในตัว) — iPad: ปุ่มแชร์ → เพิ่มไปยังหน้าจอโฮม · Android: ⋮ → เพิ่มไปยังหน้าจอหลัก
           · ครั้งแรก Windows ที่เครื่องนี้อาจถามเรื่อง Firewall ให้อนุญาต Private networks</p>`);
       } catch (e) { fail(e); }

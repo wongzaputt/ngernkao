@@ -75,10 +75,11 @@ sealed class SettingsForm : Form
                  "ลิงก์มีรหัสอยู่ คนที่ไม่มีลิงก์เปิดดูไม่ได้ · ถ้าลิงก์หลุดไปที่อื่นให้กดเปลี่ยนรหัสลิงก์ แล้วเปิดใหม่ที่แท็บเล็ต", S(244), S(156))]);
         void ShowLinks()
         {
-            var l = TabletServer.Links((int)port.Value, tkey);
-            links.Text = l.Count == 0 ? "ไม่พบเครือข่าย — ต่อ Wi-Fi หรือสาย LAN ก่อน" : string.Join(Environment.NewLine, l);
+            // The shop network first: the QR is for it (a Tailscale address needs the VPN on the tablet too).
+            var l = TabletServer.LinkList((int)port.Value, tkey);
+            links.Text = l.Count == 0 ? "ไม่พบเครือข่าย — ต่อ Wi-Fi หรือสาย LAN ก่อน" : string.Join(Environment.NewLine, l.Select(x => x.Url + "   ← " + TabletServer.Label(x)));
             linkQr.Image?.Dispose();
-            linkQr.Image = l.Count > 0 ? QrBitmap(l[0], S(180)) : null;
+            linkQr.Image = l.Count > 0 ? QrBitmap(l[0].Url, S(180)) : null;
             port.Enabled = links.Enabled = copy.Enabled = newKey.Enabled = firewall.Enabled = tablet.Checked;
             linkQr.Visible = tablet.Checked && l.Count > 0;
         }

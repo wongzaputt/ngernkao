@@ -96,10 +96,28 @@ public sealed class TabletServer : IDisposable
         return new string(Enumerable.Range(0, 10).Select(_ => chars[RandomNumberGenerator.GetInt32(chars.Length)]).ToArray());
     }
 
-    // The links a tablet on the same network can open, one per IPv4 address of this PC.
-    public static List<string> Links(int port, string key, string path = "/")
+    // One address of this PC for the tablet's link. Lan: a shop network
+    // (192.168.x, 10.x, 172.16–31.x), which a tablet on the Wi-Fi reaches;
+    // otherwise e.g. Tailscale or another VPN (100.64–127.x), which it may not.
+    public sealed record Link(string Url, string Address, bool Lan, string Network);
+
+    // 0 = shop network, 1 = VPN such as Tailscale (100.64.0.0/10), 2 = anything else.
+    public static int Rank(IPAddress a)
     {
-        var list = new List<string>();
+        var b = a.GetAddressBytes();
+        if (b.Length != 4) return 2;
+        if (b[0] == 192 && b[1] == 168) return 0;
+        if (b[0] == 10) return 0;
+        if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return 0;
+        if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return 1;
+        return 2;
+    }
+
+    // The links a tablet can open, one per IPv4 address of this PC, the shop
+    // network first (the QR is made from the first one).
+    public static List<Link> LinkList(int port, string key, string path = "/")
+    {
+        var found = new List<(IPAddress Address, string Network)>();
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
@@ -107,12 +125,22 @@ public sealed class TabletServer : IDisposable
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                 foreach (var a in ni.GetIPProperties().UnicastAddresses)
                     if (a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address) && !a.Address.ToString().StartsWith("169.254."))
-                        list.Add($"http://{a.Address}:{port}{path}?k={key}");
+                        found.Add((a.Address, ni.Name));
             }
         }
         catch { }
-        return list.Distinct().ToList();
+        return Order(found).Select(x => new Link($"http://{x.Address}:{port}{path}?k={key}", x.Address.ToString(), Rank(x.Address) == 0, x.Network))
+                           .DistinctBy(l => l.Url).ToList();
     }
+
+    // The shop network first; within a rank, the order Windows gave.
+    public static List<(IPAddress Address, string Network)> Order(IEnumerable<(IPAddress Address, string Network)> found) =>
+        found.Select((x, i) => (x, i)).OrderBy(t => Rank(t.x.Address)).ThenBy(t => t.i).Select(t => t.x).ToList();
+
+    public static List<string> Links(int port, string key, string path = "/") => LinkList(port, key, path).Select(l => l.Url).ToList();
+
+    // How a link is labelled on the screens.
+    public static string Label(Link l) => l.Lan ? "แลนร้าน (" + l.Network + ")" : Rank(IPAddress.Parse(l.Address)) == 1 ? "VPN / Tailscale (" + l.Network + ") — แท็บเล็ตต้องเปิด VPN ด้วย" : l.Network;
 
     // Show this on every tablet now, and on any that connects later.
     public void Show(string json)

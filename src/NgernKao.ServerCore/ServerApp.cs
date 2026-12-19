@@ -191,7 +191,7 @@ public static class ServerApp
                 tablets = d.Tablets.Where(t => t.DeviceId == x.Id).Select(t => new { t.Id, t.Name, t.Created }),
             }),
             pairCodes = pairCodes.Where(kv => kv.Value > DateTime.UtcNow).Select(kv => new { code = kv.Key, expires = kv.Value.ToLocalTime() }),
-            links = TabletServer.Links(d.Settings.Port, "KEY", "/t/").Select(l => l.Replace("?k=KEY", "")),
+            links = TabletServer.LinkList(d.Settings.Port, "KEY", "/t/").Select(l => new { url = l.Url.Replace("?k=KEY", ""), label = TabletServer.Label(l), lan = l.Lan }),
         }, Web)));
 
         app.MapPost("/admin/api/accounts", async (HttpContext c) =>
@@ -314,8 +314,9 @@ public static class ServerApp
             });
             if (!ok) return Error(404, "ไม่พบเครื่อง");
             Log("tablet-added", new { device = id, name });
-            var links = TabletServer.Links(port, key, "/t/");
-            return Results.Json(new { links, svg = links.Count > 0 ? o.QrSvg(links[0]) : "" });
+            // A QR for every address, the shop network first: a tablet off the VPN cannot open a Tailscale address.
+            var links = TabletServer.LinkList(port, key, "/t/");
+            return Results.Json(new { links = links.Select(l => new { url = l.Url, label = TabletServer.Label(l), lan = l.Lan, svg = o.QrSvg(l.Url) }) });
         });
 
         app.MapDelete("/admin/api/tablets/{id}", (string id) =>
