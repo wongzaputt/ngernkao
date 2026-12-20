@@ -77,8 +77,8 @@ sealed class LogForm : Form
         ClientSize = new Size(Math.Min(S(1000), WorkArea.Width - S(40)), Math.Min(S(640), WorkArea.Height - S(60)));
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = S(44), Padding = new Padding(S(8), S(8), S(8), 0), WrapContents = false };
-        var from = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = S(130), Value = DateTime.Today };
-        var to = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = S(130), Value = DateTime.Today };
+        var from = new ThaiDateBox(DateTime.Today);
+        var to = new ThaiDateBox(DateTime.Today);
         var qrOnly = new CheckBox { Text = "เฉพาะ QR", Checked = true, AutoSize = true, Margin = new Padding(S(12), S(4), 0, 0) };
         var csv = new Button { Text = "บันทึกเป็น CSV...", AutoSize = true };
         top.Controls.AddRange([new Label { Text = "ตั้งแต่", AutoSize = true, Margin = new Padding(0, S(6), S(4), 0) }, from,
@@ -96,7 +96,8 @@ sealed class LogForm : Form
 
         List<Row> Shown()
         {
-            string f = from.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t = to.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " 99";
+            var (a, b) = from.Value <= to.Value ? (from.Value, to.Value) : (to.Value, from.Value);
+            string f = a.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t = b.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " 99";
             return all.Where(x => (x.At == "" || (string.CompareOrdinal(x.At, f) >= 0 && string.CompareOrdinal(x.At, t) <= 0)) && (!qrOnly.Checked || x.Type == "QR")).ToList();
         }
         void Fill()
@@ -105,7 +106,8 @@ sealed class LogForm : Form
             try { LoadMonths(from.Value, to.Value); } finally { Cursor = Cursors.Default; }
             var rows = Shown();
             grid.Rows.Clear();
-            foreach (var x in rows) grid.Rows.Add(x.Seq, x.At, x.Type, x.User, x.Doc, x.Amount is { } a ? Money.Baht(a) : "", x.Account, x.Detail);
+            // The latest on top; times in พ.ศ.
+            foreach (var x in Enumerable.Reverse(rows)) grid.Rows.Add(x.Seq, ThaiDates.Stamp(x.At), x.Type, x.User, x.Doc, x.Amount is { } a ? Money.Baht(a) : "", x.Account, x.Detail);
             var qrs = rows.Where(x => x.Type == "QR").ToList();
             var by = string.Join(" · ", qrs.GroupBy(x => x.Account).Select(g => g.Key + " " + g.Count() + " ใบ " + Money.Baht(g.Sum(x => x.Amount ?? 0)) + " บาท"));
             state.ForeColor = problems.Count > 0 ? Red : Color.Black;

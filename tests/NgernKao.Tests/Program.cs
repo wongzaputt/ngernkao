@@ -314,6 +314,20 @@ PinLock.Iterations = 2000; // fast checks; the program keeps its slow default
     ShopQrSample.Text = tpl;
 }
 
+// ---- Buddhist-year dates ----
+{
+    var d20 = new DateTime(2026, 12, 20);
+    foreach (var t in new[] { "20122569", "20122026", "20/12/2569", "20-12-2026", "20.12.2569", " 20/12/2026 ", "20/12" })
+        Check(ThaiDates.Parse(t, new DateTime(2026, 1, 5)) == d20, "date typed as " + t);
+    Check(ThaiDates.Parse("2/3/2570") == new DateTime(2027, 3, 2), "one-digit day and month");
+    foreach (var t in new[] { "", "31022569", "32/12/2569", "20/13/2569", "2012", "20122", "abc", "20/12/1990" })
+        Check(ThaiDates.Parse(t) == null, "not a date: " + t);
+    Equal("20/12/2569", ThaiDates.Show(d20), "shown in พ.ศ.");
+    Equal("2569-12-20 08:45:00", ThaiDates.Stamp("2026-12-20 08:45:00"), "log time in พ.ศ.");
+    Equal("2569-12-20 08:45:00", ThaiDates.Stamp("2569-12-20 08:45:00"), "already พ.ศ.: as it is");
+    Equal("", ThaiDates.Stamp(""), "no time");
+}
+
 // ---- new release ----
 Check(UpdateCheck.IsNewer("0.5.0", "0.4.1") && UpdateCheck.IsNewer("v0.10.0", "0.9.9") && !UpdateCheck.IsNewer("0.4.1", "0.4.1") && !UpdateCheck.IsNewer("0.4.0", "0.4.1"), "version compare");
 Check(!UpdateCheck.IsNewer("abc", "0.4.1") && UpdateCheck.IsNewer("0.5.0", "0.4.1+abc123"), "version compare: odd versions");

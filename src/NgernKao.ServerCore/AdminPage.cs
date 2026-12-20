@@ -51,6 +51,19 @@ label{display:inline-flex;align-items:center;margin:2px 14px 2px 0}
 tr.rep td{background:#fef2f2}
 .upd{max-width:1100px;margin:12px auto 0;padding:0 20px}
 code{background:#f1f5f9;padding:2px 6px;border-radius:4px;word-break:break-all}
+.dbox{position:relative;display:inline-flex;align-items:center;gap:4px}
+.dbox input{width:120px}
+.dbox input.badin{border-color:#dc2626;background:#fef2f2}
+.cal{position:absolute;top:100%;left:0;z-index:20;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px;width:252px}
+.cal .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-weight:600}
+.cal .hd button{padding:2px 10px}
+.cal table{width:100%;border-collapse:collapse}
+.cal th{font-weight:400;color:#64748b;font-size:12px;padding:2px;text-align:center}
+.cal td{padding:1px;text-align:center;border:0}
+.cal td button{width:32px;height:28px;padding:0;border:0;background:none;border-radius:6px}
+.cal td button:hover{background:#e0f2fe}
+.cal td button.on{background:#155e75;color:#fff}
+.cal td button.now{outline:1px solid #155e75}
 </style>
 </head>
 <body>
@@ -59,8 +72,65 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;word-break:break-all}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const baht = n => Number(n || 0).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
-const when = s => s ? new Date(s).toLocaleString("th-TH") : "-";
+// Dates: kept in ค.ศ. (yyyy-mm-dd, as the server reads them), shown in พ.ศ.
+const pad = n => String(n).padStart(2, "0");
+const isoDate = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const today = () => isoDate(new Date());
+// "2026-12-19 22:26:54" → "2569-12-19 22:26:54"
+const be = s => { const m = /^(\d{4})(.*)$/.exec(String(s ?? "")); return m && Number(m[1]) < 2400 ? (Number(m[1]) + 543) + m[2] : String(s ?? ""); };
+const when = s => { if (!s) return "-"; const d = new Date(s); return isNaN(d) ? "-" : be(isoDate(d)) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
+const showDate = iso => { const p = iso.split("-"); return p[2] + "/" + p[1] + "/" + (Number(p[0]) + 543); };
+const MONTHS = ["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
+// 20122569, 20122026, 20/12/2569, 20-12-2026, 20.12.2569 or 20/12 (this year) → "2026-12-20"; otherwise null
+function parseDate(s) {
+  s = String(s || "").trim();
+  const k = /^(\d{1,2})[\/\-. ](\d{1,2})(?:[\/\-. ](\d{4}))?$/.exec(s) || /^(\d{2})(\d{2})(\d{4})$/.exec(s);
+  if (!k) return null;
+  const d = Number(k[1]), m = Number(k[2]);
+  let y = k[3] ? Number(k[3]) : new Date().getFullYear();
+  if (y > 2400) y -= 543;
+  const t = new Date(y, m - 1, d);
+  if (y < 2000 || y > 2200 || t.getFullYear() !== y || t.getMonth() !== m - 1 || t.getDate() !== d) return null;
+  return isoDate(t);
+}
+// A date box: dd/mm/yyyy in พ.ศ., typed or picked on a calendar.
+const dateBox = (id, iso) => `<span class="dbox"><input id="${id}" data-iso="${iso}" value="${showDate(iso)}" placeholder="วว/ดด/ปปปป" maxlength="10" inputmode="numeric"><button type="button" id="${id}-c" title="ปฏิทิน">📅</button></span>`;
+const dateOf = id => $("#" + id).dataset.iso;
+function wireDate(id, changed) {
+  const inp = $("#" + id), box = inp.parentNode;
+  const set = iso => { inp.dataset.iso = iso; inp.value = showDate(iso); inp.classList.remove("badin"); changed(); };
+  const take = () => { const iso = parseDate(inp.value); if (iso) { if (iso !== inp.dataset.iso || inp.value !== showDate(iso)) set(iso); } else inp.classList.add("badin"); };
+  inp.onblur = take;
+  inp.onkeydown = e => { if (e.key === "Enter") take(); };
+  $("#" + id + "-c").onclick = e => {
+    e.stopPropagation();
+    const old = box.querySelector(".cal"); if (old) { old.remove(); return; }
+    document.querySelectorAll(".cal").forEach(c => c.remove());
+    const cur = inp.dataset.iso.split("-").map(Number);
+    let y = cur[0], m = cur[1] - 1;
+    const cal = document.createElement("div"); cal.className = "cal";
+    cal.onclick = ev => ev.stopPropagation();
+    const draw = () => {
+      const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate(), now = today();
+      let cells = "", h = "<tr>";
+      for (let i = 0; i < first; i++) h += "<td></td>";
+      for (let d = 1; d <= days; d++) {
+        const iso = y + "-" + pad(m + 1) + "-" + pad(d);
+        h += `<td><button type="button" data-d="${iso}" class="${iso === inp.dataset.iso ? "on" : ""} ${iso === now ? "now" : ""}">${d}</button></td>`;
+        if ((first + d) % 7 === 0) { cells += h + "</tr>"; h = "<tr>"; }
+      }
+      cells += h + "</tr>";
+      cal.innerHTML = `<div class="hd"><button type="button" data-n="-1">‹</button><span>${MONTHS[m]} ${y + 543}</span><button type="button" data-n="1">›</button></div>
+        <table><tr>${["อา","จ","อ","พ","พฤ","ศ","ส"].map(x => `<th>${x}</th>`).join("")}</tr>${cells}</table>
+        <div style="text-align:right;margin-top:4px"><button type="button" data-d="${now}">วันนี้</button></div>`;
+      cal.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { m += Number(b.dataset.n); if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } draw(); });
+      cal.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { cal.remove(); set(b.dataset.d); });
+    };
+    draw();
+    box.appendChild(cal);
+  };
+}
+document.addEventListener("click", () => document.querySelectorAll(".cal").forEach(c => c.remove()));
 let data = null, tab = "home", state = null;
 
 async function api(method, url, body) {
@@ -135,16 +205,16 @@ async function home() {
       : b.copy && !b.copy.ok ? `<div class="warn">⚠ สำรองข้อมูลไปที่ ${esc(data.settings.backupFolder)} ไม่ได้: ${esc(b.copy.message)}</div>` : ""}
     ${b.error ? `<div class="warn">⚠ สำรองข้อมูลไม่ได้: ${esc(b.error)}</div>` : ""}
     ${reps.length ? `<div class="warn">⚠ วันนี้มี QR ซ้ำบิลเดิม ${reps.length} ใบ — ตรวจในแอปธนาคารว่าไม่มีลูกค้าโอนซ้ำ
-      <table style="margin-top:8px">${reps.map(x => `<tr><td>${esc(x.at)}</td><td>${esc(x.doc)}</td><td class="r">${baht(x.amount)}</td><td>${esc(x.device)}</td><td>${esc(x.detail)}</td></tr>`).join("")}</table></div>` : ""}
+      <table style="margin-top:8px">${reps.slice().reverse().map(x => `<tr><td style="white-space:nowrap">${esc(be(x.at))}</td><td>${esc(x.doc)}</td><td class="r">${baht(x.amount)}</td><td>${esc(x.device)}</td><td>${esc(x.detail)}</td></tr>`).join("")}</table></div>` : ""}
     ${r.problems.length ? `<div class="warn">⚠ บันทึกถูกแก้ไขหรือหายบางส่วน: ${r.problems.map(esc).join(" · ")}</div>` : ""}
     ${data.accounts.length === 0 ? `<div class="warn">ยังไม่มีบัญชีรับเงิน — ไปที่แท็บ "บัญชีรับเงิน"</div>` : ""}
     <div class="card"><h2>QR วันนี้ ${qrs.length} ใบ · รวม ${baht(qrs.reduce((s, q) => s + q.amount, 0))} บาท</h2>
       <table><tr><th>บัญชี</th><th class="r">จำนวน QR</th><th class="r">ยอดรวม</th></tr>
-      ${Object.keys(by).map(k => `<tr><td>${esc(k)}</td><td class="r">${by[k].n}</td><td class="r">${baht(by[k].sum)}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">ยังไม่มี</td></tr>'}
+      ${Object.keys(by).map(k => `<tr><td>${esc(k)}</td><td class="r">${by[k].n}</td><td class="r">${baht(by[k].sum)}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">ยังไม่มี</td></tr>'}
       </table><p class="muted">ยอดนี้คือยอดที่สร้าง QR ไม่ใช่ยอดที่เงินเข้าแล้ว — เทียบกับรายการเงินเข้าในแอปธนาคารทุกวัน</p></div>
     <div class="card"><h2>เครื่องแคชเชียร์</h2><table><tr><th>เครื่อง</th><th>ใช้ล่าสุด</th><th>แท็บเล็ตที่ต่ออยู่</th></tr>
-      ${data.devices.map(d => `<tr><td>${esc(d.name)}${d.tabletOnly ? ' <span class="pill">สแกนจากแท็บเล็ตเท่านั้น</span>' : ""}</td><td>${when(d.lastSeen)}</td><td>${d.tabletsOnline}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">ยังไม่มี</td></tr>'}</table></div>
-    ${changes.length ? `<div class="card"><h2>การเปลี่ยนแปลงวันนี้</h2><table>${changes.map(c => `<tr><td style="white-space:nowrap">${esc(c.at)}</td><td>${esc(c.type)}</td><td>${esc(c.detail)}</td></tr>`).join("")}</table></div>` : ""}`;
+      ${data.devices.map(d => `<tr><td>${esc(d.name)}${d.tabletOnly ? ' <span class="pill">สแกนจากแท็บเล็ตเท่านั้น</span>' : ""}</td><td>${when(d.lastSeen)}</td><td>${d.tabletsOnline}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">ยังไม่มี</td></tr>'}</table></div>
+    ${changes.length ? `<div class="card"><h2>การเปลี่ยนแปลงวันนี้</h2><table>${changes.slice().reverse().map(c => `<tr><td style="white-space:nowrap">${esc(be(c.at))}</td><td>${esc(c.type)}</td><td>${esc(c.detail)}</td></tr>`).join("")}</table></div>` : ""}`;
 }
 
 // ---- accounts ----
@@ -277,23 +347,27 @@ async function devices() {
 // ---- log ----
 async function logTab() {
   $("#main").innerHTML = `<div class="card"><h2>บันทึก</h2>
-    <div class="row">ตั้งแต่ <input type="date" id="f" value="${today()}"> ถึง <input type="date" id="t" value="${today()}">
+    <div class="row">ตั้งแต่ ${dateBox("f", today())} ถึง ${dateBox("t", today())}
     <label><input type="checkbox" id="qo" checked>เฉพาะ QR</label><button id="show">แสดง</button><a class="btn" id="csv">ดาวน์โหลด CSV</a></div>
     <div id="out"></div></div>`;
   const show = async () => {
-    const f = $("#f").value, t = $("#t").value;
+    let f = dateOf("f"), t = dateOf("t");
+    if (f > t) { const x = f; f = t; t = x; }
     $("#csv").href = "/admin/api/log.csv?from=" + f + "&to=" + t;
     const r = await api("GET", "/admin/api/log?from=" + f + "&to=" + t);
     const rows = $("#qo").checked ? r.rows.filter(x => x.type === "QR") : r.rows;
     const qrs = r.rows.filter(x => x.type === "QR");
     $("#out").innerHTML = (r.problems.length ? `<div class="warn">⚠ ${r.problems.map(esc).join(" · ")}</div>` : `<p class="ok">✓ บันทึกต่อกันครบ ไม่มีการแก้ไข (${r.total} รายการในเดือนที่เลือก)</p>`)
       + `<p><b>QR ${qrs.length} ใบ · รวม ${baht(qrs.reduce((s, q) => s + q.amount, 0))} บาท</b></p>`
-      + `<table><tr><th>#</th><th>เวลา</th><th>ประเภท</th><th>เครื่อง</th><th>ผู้ใช้</th><th>เลขที่บิล</th><th class="r">ยอด</th><th>บัญชี</th><th></th></tr>`
       + (qrs.some(x => x.detail.indexOf("⚠") >= 0) ? `<p class="bad">⚠ QR ซ้ำบิลเดิม ${qrs.filter(x => x.detail.indexOf("⚠") >= 0).length} ใบ (แถวสีแดง)</p>` : "")
-      + rows.map(x => `<tr class="${x.detail.indexOf("⚠") >= 0 ? "rep" : ""}"><td>${x.seq}</td><td>${esc(x.at)}</td><td>${esc(x.type)}</td><td>${esc(x.device)}</td><td>${esc(x.user)}</td><td>${esc(x.doc)}</td>
+      + `<p class="muted">รายการล่าสุดอยู่บนสุด · เวลาเป็นปี พ.ศ. · ไฟล์ CSV ใช้ปี ค.ศ. เพื่อให้ Excel อ่านเป็นวันที่ได้</p>`
+      + `<table><tr><th>#</th><th>เวลา</th><th>ประเภท</th><th>เครื่อง</th><th>ผู้ใช้</th><th>เลขที่บิล</th><th class="r">ยอด</th><th>บัญชี</th><th></th></tr>`
+      + rows.slice().reverse().map(x => `<tr class="${x.detail.indexOf("⚠") >= 0 ? "rep" : ""}"><td>${x.seq}</td><td style="white-space:nowrap">${esc(be(x.at))}</td><td>${esc(x.type)}</td><td>${esc(x.device)}</td><td>${esc(x.user)}</td><td>${esc(x.doc)}</td>
           <td class="r">${x.amount == null ? "" : baht(x.amount)}</td><td>${esc(x.account)} <span class="muted">${esc(x.mask)}</span></td><td class="muted">${esc(x.detail)}</td></tr>`).join("")
       + "</table>";
   };
+  wireDate("f", () => show().catch(fail));
+  wireDate("t", () => show().catch(fail));
   $("#show").onclick = () => show().catch(fail);
   $("#qo").onchange = () => show().catch(fail);
   await show();
@@ -318,8 +392,8 @@ async function settings() {
     <div class="row"><label style="width:200px">โฟลเดอร์สำรอง</label><input id="sb" style="flex:1" value="${esc(s.backupFolder)}" placeholder="เช่น E:\\สำรองเงินเข้า หรือ \\\\NAS\\backup\\ngernkao"><button id="sbs">บันทึกและทดสอบ</button></div>
     <div id="sbr" class="muted"></div>
     <div class="row"><button id="bn">สำรองตอนนี้</button><span id="bnr"></span></div>
-    <table><tr><th>ไฟล์สำรองในเครื่องนี้</th><th class="r">ขนาด</th><th></th></tr>
-      ${data.backup.files.map(f => `<tr><td>${esc(f.name)}</td><td class="r">${(f.size / 1024).toFixed(0)} KB</td><td><a class="btn" href="/admin/api/backup/${encodeURIComponent(f.name)}">ดาวน์โหลด</a></td></tr>`).join("") || '<tr><td colspan="3" class="muted">ยังไม่มี (ทำเองวันละครั้ง ภายในครึ่งชั่วโมงหลังเปิดเครื่อง)</td></tr>'}</table>
+    <table><tr><th>ไฟล์สำรองในเครื่องนี้</th><th>เวลา</th><th class="r">ขนาด</th><th></th></tr>
+      ${data.backup.files.map(f => `<tr><td>${esc(f.name)}</td><td style="white-space:nowrap">${when(f.time)}</td><td class="r">${(f.size / 1024).toFixed(0)} KB</td><td><a class="btn" href="/admin/api/backup/${encodeURIComponent(f.name)}">ดาวน์โหลด</a></td></tr>`).join("") || '<tr><td colspan="4" class="muted">ยังไม่มี (ทำเองวันละครั้ง ภายในครึ่งชั่วโมงหลังเปิดเครื่อง)</td></tr>'}</table>
     <h2 style="margin-top:18px">กู้คืนจากไฟล์สำรอง</h2>
     <p class="muted">แทนที่บัญชี เครื่องที่จับคู่ และบันทึกทั้งหมดด้วยข้อมูลในไฟล์ ข้อมูลตอนนี้จะถูกสำรองไว้ก่อน (ไฟล์ที่ลงท้าย -beforerestore)
       ใช้เมื่อย้ายเครื่องเจ้าของหรือฮาร์ดดิสก์เสีย หลังกู้คืน PIN ผู้ดูแลจะเป็น PIN ในไฟล์สำรอง</p>
