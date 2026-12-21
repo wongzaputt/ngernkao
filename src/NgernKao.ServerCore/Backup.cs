@@ -5,7 +5,10 @@ using System.Text.RegularExpressions;
 namespace NgernKao.Server;
 
 public sealed record BackupFile(string Name, long Size, DateTime Time);
-public sealed record CopyResult(DateTime At, bool Ok, string Message);
+public sealed record CopyResult(DateTime At, bool Ok, string Message)
+{
+    public bool Pending { get; init; } // handed to the tray icon, no answer yet
+}
 
 // The server's data in one zip a day (data.json and every log file), in
 // <data folder>\backup (the last 30), and a copy in the folder the owner
@@ -24,6 +27,9 @@ public static partial class Backup
     private static partial Regex LogRx();
 
     public static bool ValidName(string name) => NameRx().IsMatch(name);
+
+    // A folder on another PC or a NAS (\\server\share\…).
+    public static bool IsShare(string folder) => folder.Trim().Trim('"').StartsWith(@"\\", StringComparison.Ordinal);
 
     // Newest first.
     public static List<BackupFile> List(string dir)
@@ -99,7 +105,7 @@ public static partial class Backup
         catch (UnauthorizedAccessException)
         {
             return new(DateTime.Now, false, "ไม่มีสิทธิ์เขียนที่ " + dest +
-                (dest.StartsWith(@"\\") ? " — บริการของ Windows เขียนลงเครื่องอื่นในเครือข่ายไม่ได้ ถ้าไอคอนเงินเข้าในถาดเปิดอยู่ จะคัดลอกให้แทนด้วยสิทธิ์ของผู้ใช้ Windows" : ""));
+                (IsShare(dest) ? " (บริการของ Windows เขียนลงเครื่องอื่นในเครือข่ายไม่ได้)" : ""));
         }
         catch (Exception e) { return new(DateTime.Now, false, "คัดลอกไปที่ " + dest + " ไม่ได้: " + e.Message); }
     }
@@ -119,6 +125,20 @@ public static partial class Backup
             if (!last.Ok) break;
         }
         return last;
+    }
+
+    // Can a file be written there? For a test when every backup is there already.
+    public static CopyResult Probe(string dest)
+    {
+        try
+        {
+            Directory.CreateDirectory(dest);
+            var f = Path.Combine(dest, ".ngernkao-test");
+            File.WriteAllText(f, "test");
+            File.Delete(f);
+            return new(DateTime.Now, true, "เขียนที่ " + dest + " ได้ และมีไฟล์สำรองล่าสุดแล้ว");
+        }
+        catch (Exception e) { return new(DateTime.Now, false, "เขียนที่ " + dest + " ไม่ได้: " + e.Message); }
     }
 
     // Puts a backup back: what is there now is kept first as a backup of

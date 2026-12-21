@@ -33,6 +33,10 @@ public sealed class ServerOptions
 public sealed class ServerStatus
 {
     public CopyResult? Copy;
+    // A share the service may not write to: the tray icon (the owner's own
+    // Windows account) is asked to copy, and tells how it went.
+    public volatile bool TrayCopyWanted;
+    public DateTime TrayLastSeen;
     public string BackupError = "";
     public UpdateCheck.Release? Update;
     public DateTime UpdateChecked;
@@ -84,7 +88,10 @@ public static class ServerApp
         var dir = Backup.Dir(store.Folder);
         if (!Backup.MadeToday(dir)) { Backup.Make(store); st.BackupError = ""; }
         var dest = store.Read(d => d.Settings.BackupFolder);
-        if (dest != "") st.Copy = Backup.Sync(dir, dest) ?? st.Copy;
+        if (dest == "") return;
+        var r = Backup.Sync(dir, dest);
+        if (r != null) st.Copy = r;
+        if (r is { Ok: false } && Backup.IsShare(dest)) st.TrayCopyWanted = true;
     }
 
     // ---- small helpers ----
@@ -113,6 +120,9 @@ public static class ServerApp
 
     static string Shop(ServerData d) =>
         d.Settings.ShopName != "" ? d.Settings.ShopName : d.Accounts.FirstOrDefault(a => a.Enabled)?.Name ?? "เงินเข้า";
+
+    static CopyResult TrayPending(string folder) =>
+        new(DateTime.Now, false, "บริการของ Windows เขียนลง " + folder + " ไม่ได้ — ส่งให้ไอคอนเงินเข้าในถาดคัดลอกแทน (ต้องมีคนล็อกอินเครื่องนี้อยู่) รอสักครู่...") { Pending = true };
 
     static void Map(WebApplication app, Store store, TabletHub hub, ServerOptions o, ServerStatus status)
     {
@@ -250,6 +260,7 @@ public static class ServerApp
                 folder = Backup.Dir(store.Folder),
                 files = Backup.List(Backup.Dir(store.Folder)).Take(10),
                 copy = status.Copy, error = status.BackupError,
+                tray = DateTime.Now - status.TrayLastSeen < TimeSpan.FromMinutes(1),
             },
             update = d.Settings.CheckUpdates && status.Update != null && UpdateCheck.IsNewer(status.Update.Version, o.Version) ? status.Update : null,
             accounts = d.Accounts.Select(a => new { a.Id, a.Name, a.Detail, a.PromptPayId, a.Enabled, mask = Mask(a.PromptPayId) }),
@@ -435,6 +446,7 @@ public static class ServerApp
                 var dir = Backup.Dir(store.Folder);
                 var zip = Backup.List(dir).FirstOrDefault() is { } f ? Path.Combine(dir, f.Name) : Backup.Make(store);
                 status.Copy = copy = Backup.CopyTo(zip, folder);
+                if (!copy.Ok && Backup.IsShare(folder)) { status.TrayCopyWanted = true; status.Copy = copy = TrayPending(folder); }
             }
             return Results.Json(new { copy, moved });
         });
@@ -462,13 +474,35 @@ public static class ServerApp
             return Results.Json(new { text }, Web);
         });
 
+        // The tray icon beside the service, from this PC only (under /admin: localhost only, no PIN session).
+        app.MapGet("/admin/tray/backup", () =>
+        {
+            status.TrayLastSeen = DateTime.Now;
+            var dest = store.Read(d => d.Settings.BackupFolder);
+            bool now = status.TrayCopyWanted;
+            status.TrayCopyWanted = false;
+            return Results.Json(new { dest, now }, Web);
+        });
+        app.MapPost("/admin/tray/backup", async (HttpContext c) =>
+        {
+            if (!Posted(c)) return Results.StatusCode(400);
+            var r = await Body<TrayCopy>(c);
+            if (r == null) return Results.StatusCode(400);
+            status.Copy = new CopyResult(DateTime.Now, r.Ok, (r.Message ?? "") + " (โดยไอคอนในถาด)");
+            return Results.Ok();
+        });
+
         app.MapPost("/admin/api/backup", () =>
         {
             string zip;
             try { zip = Backup.Make(store); status.BackupError = ""; }
             catch (Exception e) { status.BackupError = e.Message; return Error(500, "สำรองข้อมูลไม่ได้: " + e.Message); }
             var folder = store.Read(d => d.Settings.BackupFolder);
-            if (folder != "") status.Copy = Backup.CopyTo(zip, folder);
+            if (folder != "")
+            {
+                status.Copy = Backup.CopyTo(zip, folder);
+                if (!status.Copy.Ok && Backup.IsShare(folder)) { status.TrayCopyWanted = true; status.Copy = TrayPending(folder); }
+            }
             return Results.Json(new { name = Path.GetFileName(zip), copy = folder != "" ? status.Copy : null });
         });
 
@@ -676,6 +710,7 @@ public static class ServerApp
     };
 
     public sealed record PayeeRequest(string? Value);
+    public sealed record TrayCopy(bool Ok, string? Message);
     public sealed record LogRow(long Seq, string At, string Type, string Device, string User, string Doc, decimal? Amount, string Account, string Mask, string Detail);
 
     // The log between two dates (yyyy-MM-dd, both included), with the chain's problems.

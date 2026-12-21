@@ -209,22 +209,39 @@ sealed class TrayApp : ApplicationContext
             }
             answering = ok;
             publicItem.Visible = Firewall.OnPublicNetwork();
-            if (service && DateTime.Now - lastSync > TimeSpan.FromHours(1)) await SyncBackups();
+            if (service && ok) await SyncBackups(port);
         }
         finally { polling = false; }
     }
 
     // The service runs as Windows itself, which a share on another PC or a
-    // NAS usually refuses: the backups are copied again here, as the owner.
-    async Task SyncBackups()
+    // NAS usually refuses: the backups are copied here, as the owner. Asked
+    // by the service every 15 seconds; copied when it asks (the owner pressed
+    // "save and test" or "back up now") and every 10 minutes otherwise.
+    async Task SyncBackups(int port)
     {
-        lastSync = DateTime.Now;
         string dest;
-        try { dest = Store.Peek(Program.DataFolder).Settings.BackupFolder; } catch { return; }
-        if (dest == "") return;
-        var r = await Task.Run(() => Backup.Sync(Backup.Dir(Program.DataFolder), dest));
+        bool now;
+        try
+        {
+            var j = System.Text.Json.Nodes.JsonNode.Parse(await http.GetStringAsync("http://localhost:" + port + "/admin/tray/backup"));
+            dest = j?["dest"]?.GetValue<string>() ?? "";
+            now = j?["now"]?.GetValue<bool>() == true;
+        }
+        catch { return; }
+        if (dest == "" || (!now && DateTime.Now - lastSync < TimeSpan.FromMinutes(10))) return;
+        lastSync = DateTime.Now;
+        var r = await Task.Run(() => Backup.Sync(Backup.Dir(Program.DataFolder), dest) ?? (now ? Backup.Probe(dest) : null));
         if (r == null) return;
         Log.Write("backup copy: " + r.Message);
+        try
+        {
+            using var body = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { ok = r.Ok, message = r.Message }), System.Text.Encoding.UTF8, "application/json");
+            using var req = new HttpRequestMessage(HttpMethod.Post, "http://localhost:" + port + "/admin/tray/backup") { Content = body };
+            req.Headers.Add("X-NgernKao", "1");
+            (await http.SendAsync(req)).Dispose();
+        }
+        catch { }
         if (!r.Ok && r.Message != lastSyncProblem)
             tray.ShowBalloonTip(15000, AppInfo.ThaiName, "สำรองข้อมูลไม่สำเร็จ: " + r.Message, ToolTipIcon.Warning);
         lastSyncProblem = r.Ok ? "" : r.Message;

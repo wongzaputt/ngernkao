@@ -202,7 +202,7 @@ async function home() {
   const b = data.backup;
   $("#main").innerHTML = `
     ${data.settings.backupFolder === "" ? `<div class="warn">ข้อมูลทั้งหมดอยู่ในเครื่องนี้เครื่องเดียว — ตั้งโฟลเดอร์สำรองบนไดรฟ์อื่น (แฟลชไดรฟ์ ดิสก์ลูกที่สอง หรือเครื่องอื่น) ที่แท็บ "ตั้งค่า"</div>`
-      : b.copy && !b.copy.ok ? `<div class="warn">⚠ สำรองข้อมูลไปที่ ${esc(data.settings.backupFolder)} ไม่ได้: ${esc(b.copy.message)}</div>` : ""}
+      : b.copy && !b.copy.ok && !b.copy.pending ? `<div class="warn">⚠ สำรองข้อมูลไปที่ ${esc(data.settings.backupFolder)} ไม่ได้: ${esc(b.copy.message)}</div>` : ""}
     ${b.error ? `<div class="warn">⚠ สำรองข้อมูลไม่ได้: ${esc(b.error)}</div>` : ""}
     ${reps.length ? `<div class="warn">⚠ วันนี้มี QR ซ้ำบิลเดิม ${reps.length} ใบ — ตรวจในแอปธนาคารว่าไม่มีลูกค้าโอนซ้ำ
       <table style="margin-top:8px">${reps.slice().reverse().map(x => `<tr><td style="white-space:nowrap">${esc(be(x.at))}</td><td>${esc(x.doc)}</td><td class="r">${baht(x.amount)}</td><td>${esc(x.device)}</td><td>${esc(x.detail)}</td></tr>`).join("")}</table></div>` : ""}
@@ -388,7 +388,9 @@ async function settings() {
     <div class="row"><button class="primary" id="ss">บันทึก</button><span id="sr"></span></div></div>
     <div class="card"><h2>สำรองข้อมูล</h2>
     <p class="muted">ทุกวันโปรแกรมทำไฟล์สำรอง (บัญชี เครื่องที่จับคู่ และบันทึกทั้งหมด) ไว้ที่ <code>${esc(data.backup.folder)}</code> 30 ไฟล์ล่าสุด
-      แต่ถ้าฮาร์ดดิสก์เครื่องนี้เสียก็หายไปด้วย จึงควรตั้งโฟลเดอร์สำรองบนไดรฟ์อื่น โปรแกรมจะคัดลอกไปให้ทุกวัน (เก็บ 90 ไฟล์)</p>
+      แต่ถ้าฮาร์ดดิสก์เครื่องนี้เสียก็หายไปด้วย จึงควรตั้งโฟลเดอร์สำรองบนไดรฟ์อื่น โปรแกรมจะคัดลอกไปให้ทุกวัน (เก็บ 90 ไฟล์)
+      <br>โฟลเดอร์บนเครื่องอื่นหรือ NAS (\\\\NAS\\…) ไอคอนเงินเข้าในถาดเป็นผู้คัดลอกด้วยสิทธิ์ของผู้ใช้ที่ล็อกอินอยู่ จึงคัดลอกได้เมื่อมีคนล็อกอินเครื่องนี้ ไฟล์ที่ยังไม่ได้คัดลอกจะตามไปเองเมื่อล็อกอิน
+      ${data.settings.backupFolder.indexOf("\\\\") === 0 ? (data.backup.tray ? " · ✓ ไอคอนในถาดเปิดอยู่" : " · <span class=\"bad\">⚠ ตอนนี้ไอคอนในถาดไม่ได้เปิดอยู่</span>") : ""}</p>
     <div class="row"><label style="width:200px">โฟลเดอร์สำรอง</label><input id="sb" style="flex:1" value="${esc(s.backupFolder)}" placeholder="เช่น E:\\สำรองเงินเข้า หรือ \\\\NAS\\backup\\ngernkao"><button id="sbs">บันทึกและทดสอบ</button></div>
     <div id="sbr" class="muted"></div>
     <div class="row"><button id="bn">สำรองตอนนี้</button><span id="bnr"></span></div>
@@ -406,18 +408,33 @@ async function settings() {
     data = await api("GET", "/admin/api/data");
     return r;
   };
-  const copyText = c => c ? (c.ok ? "✓ " : "✗ ") + c.message : "";
+  const copyText = c => c ? (c.pending ? "⏳ " : c.ok ? "✓ " : "✗ ") + c.message : "";
+  // A share: the tray icon copies; its answer comes in a few seconds.
+  const follow = async (out, prefix) => {
+    for (let i = 0; i < 15; i++) {
+      await new Promise(res => setTimeout(res, 3000));
+      const d = await api("GET", "/admin/api/data");
+      const c = d.backup.copy;
+      if (c && !c.pending) { out.className = c.ok ? "ok" : "bad"; out.textContent = prefix + copyText(c); data = d; return; }
+    }
+    out.className = "bad";
+    out.textContent = prefix + "✗ ไอคอนเงินเข้าในถาดไม่ตอบ — ต้องมีคนล็อกอิน Windows เครื่องนี้ และเปิดไอคอนเงินเข้า (NgernKaoServer) อยู่";
+  };
   $("#ss").onclick = async () => {
     try { const r = await save(); $("#sr").className = "ok"; $("#sr").textContent = "✓ บันทึกแล้ว" + (r && r.moved ? " — พอร์ตใหม่มีผลเมื่อเริ่มบริการใหม่" : ""); }
     catch (e) { $("#sr").className = "bad"; $("#sr").textContent = e.message; }
   };
   $("#sbs").onclick = async () => {
-    try { const r = await save(); $("#sbr").className = r.copy && !r.copy.ok ? "bad" : "ok"; $("#sbr").textContent = r.copy ? copyText(r.copy) : "✓ บันทึกแล้ว (ไม่สำรองไปที่อื่น)"; }
+    try {
+      const r = await save(); $("#sbr").className = r.copy && !r.copy.ok ? (r.copy.pending ? "muted" : "bad") : "ok"; $("#sbr").textContent = r.copy ? copyText(r.copy) : "✓ บันทึกแล้ว (ไม่สำรองไปที่อื่น)";
+      if (r.copy && r.copy.pending) await follow($("#sbr"), "");
+    }
     catch (e) { $("#sbr").className = "bad"; $("#sbr").textContent = e.message; }
   };
-  if (data.backup.copy) { $("#sbr").className = data.backup.copy.ok ? "muted" : "bad"; $("#sbr").textContent = "ล่าสุด " + when(data.backup.copy.at) + ": " + copyText(data.backup.copy); }
+  if (data.backup.copy) { $("#sbr").className = data.backup.copy.ok || data.backup.copy.pending ? "muted" : "bad"; $("#sbr").textContent = "ล่าสุด " + when(data.backup.copy.at) + ": " + copyText(data.backup.copy); }
   $("#bn").onclick = async () => {
-    try { const r = await api("POST", "/admin/api/backup"); data = await api("GET", "/admin/api/data"); settings(); $("#bnr").className = r.copy && !r.copy.ok ? "bad" : "ok"; $("#bnr").textContent = "✓ " + r.name + (r.copy ? " · " + copyText(r.copy) : ""); }
+    try { const r = await api("POST", "/admin/api/backup"); data = await api("GET", "/admin/api/data"); settings(); $("#bnr").className = r.copy && !r.copy.ok ? (r.copy.pending ? "muted" : "bad") : "ok"; $("#bnr").textContent = "✓ " + r.name + (r.copy ? " · " + copyText(r.copy) : "");
+      if (r.copy && r.copy.pending) await follow($("#bnr"), "✓ " + r.name + " · "); }
     catch (e) { $("#bnr").className = "bad"; $("#bnr").textContent = e.message; }
   };
   $("#rb").onclick = async () => {

@@ -208,6 +208,19 @@ static class ServerTests
         check(data2!["backup"]!["files"]!.AsArray().Count == 1 && data2["settings"]!["backupFolder"]!.GetValue<string>() == dest && data2["update"] == null, "server: backup shown on the admin page");
         var missingDrive = OperatingSystem.IsWindows() ? @"Q:\nothing" : "/proc/nothing/here";
         var st2 = new ServerStatus();
+        // the tray icon: asks what to copy, tells how it went (this PC only, no PIN session)
+        var plain = new HttpClient { BaseAddress = new Uri("http://localhost:" + port) };
+        var task = await Json(await plain.GetAsync("/admin/tray/backup"));
+        check(task!["dest"]!.GetValue<string>() == dest && !task["now"]!.GetValue<bool>(), "server: tray icon told where to copy");
+        var trayNoHeader = await plain.PostAsJsonAsync("/admin/tray/backup", new { ok = true, message = "x" });
+        check(trayNoHeader.StatusCode == HttpStatusCode.BadRequest, "server: tray report needs the header");
+        var rep = new HttpRequestMessage(HttpMethod.Post, "/admin/tray/backup") { Content = JsonContent.Create(new { ok = true, message = "คัดลอกแล้ว" }) };
+        rep.Headers.Add("X-NgernKao", "1");
+        check((await plain.SendAsync(rep)).IsSuccessStatusCode, "server: tray reports the copy");
+        var afterTray = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/data")));
+        check(afterTray!["backup"]!["copy"]!["message"]!.GetValue<string>().Contains("ไอคอนในถาด") && afterTray["backup"]!["tray"]!.GetValue<bool>(), "server: the tray's copy shown on the admin page");
+        check(Backup.Probe(dest).Ok && !Directory.GetFiles(dest, ".ngernkao-test").Any(), "server: write test leaves nothing");
+        check(Backup.IsShare(@"\\NAS\backup") && !Backup.IsShare(@"E:\backup"), "server: share or not");
         var sync = Backup.Sync(Backup.Dir(dir), dest);
         check(sync == null, "server: nothing to copy when the folder has every backup");
         try { Directory.Delete(dest, true); } catch { }
