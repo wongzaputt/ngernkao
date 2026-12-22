@@ -244,7 +244,10 @@ static class ServerTests
         junk.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("not a zip"));
         junk.Headers.Add("X-NgernKao-Pin", "246810");
         check((await admin.SendAsync(junk)).StatusCode == HttpStatusCode.BadRequest, "server: a file that is not a backup is refused");
-        check((await admin.SendAsync(Restore("246810"))).IsSuccessStatusCode, "server: restored");
+        var restored = await admin.SendAsync(Restore("246810"));
+        check(restored.IsSuccessStatusCode, "server: restored");
+        var kept = (await Json(restored))!["kept"]!.GetValue<string>();
+        check(kept.EndsWith("-beforerestore.zip") && File.Exists(Path.Combine(Backup.Dir(dir), kept)), "server: restore names the copy of what was there: " + kept);
         check((await cashier.GetAsync("/api/info")).IsSuccessStatusCode, "server: the PC paired in the backup works again");
         check(Backup.List(Backup.Dir(dir)).Any(f => f.Name.EndsWith("-beforerestore.zip")), "server: what was there kept before the restore");
         var log2 = await Json(await admin.SendAsync(A(HttpMethod.Get, "/admin/api/log")));

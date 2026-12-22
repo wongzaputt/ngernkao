@@ -395,7 +395,7 @@ async function settings() {
     <div id="sbr" class="muted"></div>
     <div class="row"><button id="bn">สำรองตอนนี้</button><span id="bnr"></span></div>
     <table><tr><th>ไฟล์สำรองในเครื่องนี้</th><th>เวลา</th><th class="r">ขนาด</th><th></th></tr>
-      ${data.backup.files.map(f => `<tr><td>${esc(f.name)}</td><td style="white-space:nowrap">${when(f.time)}</td><td class="r">${(f.size / 1024).toFixed(0)} KB</td><td><a class="btn" href="/admin/api/backup/${encodeURIComponent(f.name)}">ดาวน์โหลด</a></td></tr>`).join("") || '<tr><td colspan="4" class="muted">ยังไม่มี (ทำเองวันละครั้ง ภายในครึ่งชั่วโมงหลังเปิดเครื่อง)</td></tr>'}</table>
+      ${data.backup.files.map(f => `<tr><td>${esc(f.name)}</td><td style="white-space:nowrap">${when(f.time)}</td><td class="r" style="white-space:nowrap">${f.size < 1024 ? f.size + " ไบต์" : (f.size / 1024).toFixed(1) + " KB"}</td><td><a class="btn" href="/admin/api/backup/${encodeURIComponent(f.name)}">ดาวน์โหลด</a></td></tr>`).join("") || '<tr><td colspan="4" class="muted">ยังไม่มี (ทำเองวันละครั้ง ภายในครึ่งชั่วโมงหลังเปิดเครื่อง)</td></tr>'}</table>
     <h2 style="margin-top:18px">กู้คืนจากไฟล์สำรอง</h2>
     <p class="muted">แทนที่บัญชี เครื่องที่จับคู่ และบันทึกทั้งหมดด้วยข้อมูลในไฟล์ ข้อมูลตอนนี้จะถูกสำรองไว้ก่อน (ไฟล์ที่ลงท้าย -beforerestore)
       ใช้เมื่อย้ายเครื่องเจ้าของหรือฮาร์ดดิสก์เสีย หลังกู้คืน PIN ผู้ดูแลจะเป็น PIN ในไฟล์สำรอง</p>
@@ -439,13 +439,14 @@ async function settings() {
   };
   $("#rb").onclick = async () => {
     const f = $("#rf").files[0];
+    $("#rr").className = ""; $("#rr").textContent = "";
     if (!f) { $("#rr").className = "bad"; $("#rr").textContent = "เลือกไฟล์ .zip ก่อน"; return; }
     if (!confirm("กู้คืนจาก " + f.name + "?\nบัญชี เครื่องที่จับคู่ และบันทึกทั้งหมดจะเป็นตามไฟล์นี้")) return;
     const r = await fetch("/admin/api/restore", { method: "POST", headers: { "Content-Type": "application/zip", "X-NgernKao": "1", "X-NgernKao-Pin": $("#rp").value, "X-NgernKao-File": encodeURIComponent(f.name) }, body: f, credentials: "same-origin" });
     let j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok) { $("#rr").className = "bad"; $("#rr").textContent = (j && j.error) || ("ผิดพลาด " + r.status); return; }
-    alert("กู้คืนแล้ว");
-    tab = "home"; await load();
+    alert("กู้คืนจาก " + f.name + " แล้ว\nข้อมูลก่อนกู้คืนเก็บไว้ในไฟล์ " + (j && j.kept ? j.kept : "-beforerestore.zip") + "\n(ในรายการไฟล์สำรองของเครื่องนี้ และคัดลอกไปที่โฟลเดอร์สำรองด้วย)");
+    await load();
   };
   $("#pc").onclick = async () => {
     if ($("#pn").value !== $("#pn2").value) { $("#pr").className = "bad"; $("#pr").textContent = "PIN ใหม่สองช่องไม่ตรงกัน"; return; }

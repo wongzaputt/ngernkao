@@ -143,8 +143,12 @@ public static partial class Backup
 
     // Puts a backup back: what is there now is kept first as a backup of
     // its own. Null = done; otherwise why not.
-    public static string? Restore(Store store, Stream zip)
+    public static string? Restore(Store store, Stream zip) => Restore(store, zip, out _);
+
+    // kept: the zip of what was there before (in the backup folder of this PC).
+    public static string? Restore(Store store, Stream zip, out string kept)
     {
+        kept = "";
         string? json = null;
         var logs = new List<(string Name, byte[] Bytes)>();
         try
@@ -164,9 +168,10 @@ public static partial class Backup
         catch { return "เปิดไฟล์นี้ไม่ได้ — ต้องเป็นไฟล์ .zip ที่ได้จากการสำรองของ NgernKaoServer"; }
         var data = json == null ? null : Store.Parse(json);
         if (data == null) return "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ NgernKaoServer (ไม่มี data.json)";
-        if (data.Settings.AdminHash == "") return "ไฟล์สำรองนี้ยังไม่ได้ตั้ง PIN ผู้ดูแล — ไม่กู้คืน";
+        if (data.Settings.AdminHash == "")
+            return "ไฟล์นี้ทำไว้ก่อนตั้ง PIN ผู้ดูแล จึงไม่มีบัญชีหรือเครื่องที่จับคู่อยู่เลย — เลือกไฟล์ที่ใหม่กว่า";
 
-        Make(store, "beforerestore");
+        kept = Path.GetFileName(Make(store, "beforerestore"));
         foreach (var f in ChainLog.Files(store.Log.Path)) File.Delete(f.File);
         foreach (var (name, bytes) in logs) File.WriteAllBytes(Path.Combine(store.Folder, name), bytes);
         var file = Path.Combine(store.Folder, "data.json");

@@ -86,6 +86,7 @@ public static class ServerApp
     public static void DailyBackup(Store store, ServerStatus st)
     {
         var dir = Backup.Dir(store.Folder);
+        if (store.Read(d => d.Settings.AdminHash) == "") return; // nothing to keep before the owner sets a PIN
         if (!Backup.MadeToday(dir)) { Backup.Make(store); st.BackupError = ""; }
         var dest = store.Read(d => d.Settings.BackupFolder);
         if (dest == "") return;
@@ -528,12 +529,20 @@ public static class ServerApp
             if (ms.Length == 0) return Error(400, "ไม่มีไฟล์");
             ms.Position = 0;
             var before = store.Read(d => d.Devices.Select(x => x.Id).ToList());
-            var why = Backup.Restore(store, ms);
+            var why = Backup.Restore(store, ms, out var kept);
             if (why != null) return Error(400, why);
+            var dest = store.Read(d => d.Settings.BackupFolder);
+            if (dest != "")
+            {
+                // the copy of what was there goes to the owner's folder too
+                var r = Backup.Sync(Backup.Dir(store.Folder), dest);
+                if (r != null) status.Copy = r;
+                if (r is { Ok: false } && Backup.IsShare(dest)) { status.TrayCopyWanted = true; status.Copy = TrayPending(dest); }
+            }
             foreach (var id in before) hub.Drop(id);
             LoadRepeats();
-            Log("backup-restored", new { file = Uri.UnescapeDataString(c.Request.Headers["X-NgernKao-File"].ToString()) });
-            return Results.Ok();
+            Log("backup-restored", new { file = Uri.UnescapeDataString(c.Request.Headers["X-NgernKao-File"].ToString()), kept });
+            return Results.Json(new { kept }, Web);
         });
 
         app.MapGet("/admin/api/log", (HttpContext c) =>
@@ -746,7 +755,7 @@ public static class ServerApp
                 "tablet-removed" => "เอาแท็บเล็ตออก",
                 "settings-changed" => "ตั้งค่า: เพดาน " + S("maxAmount") + " · ชื่อร้าน " + S("shopName") + " · พอร์ต " + S("port") +
                                       (S("backupFolder") != "" ? " · สำรองไปที่ " + S("backupFolder") : ""),
-                "backup-restored" => "กู้คืนข้อมูลจากไฟล์สำรอง " + S("file"),
+                "backup-restored" => "กู้คืนข้อมูลจากไฟล์สำรอง " + S("file") + (S("kept") != "" ? " · ข้อมูลก่อนกู้คืนอยู่ในไฟล์ " + S("kept") : ""),
                 "admin-pin-set" => "ตั้ง PIN ผู้ดูแล",
                 "admin-pin-changed" => "เปลี่ยน PIN ผู้ดูแล",
                 "admin-login-failed" => "ใส่ PIN ผู้ดูแลผิด",
