@@ -259,6 +259,7 @@ public static class ServerApp
             backup = new
             {
                 folder = Backup.Dir(store.Folder),
+                folderWarning = Backup.ProfileWarning(d.Settings.BackupFolder),
                 files = Backup.List(Backup.Dir(store.Folder)).Take(10),
                 copy = status.Copy, error = status.BackupError,
                 tray = DateTime.Now - status.TrayLastSeen < TimeSpan.FromMinutes(1),
@@ -449,7 +450,7 @@ public static class ServerApp
                 status.Copy = copy = Backup.CopyTo(zip, folder);
                 if (!copy.Ok && Backup.IsShare(folder)) { status.TrayCopyWanted = true; status.Copy = copy = TrayPending(folder); }
             }
-            return Results.Json(new { copy, moved });
+            return Results.Json(new { copy, moved, warning = Backup.ProfileWarning(folder) });
         });
 
         app.MapPost("/admin/api/payee", async (HttpContext c) =>

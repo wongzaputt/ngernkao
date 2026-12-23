@@ -229,7 +229,9 @@ sealed class TrayApp : ApplicationContext
             now = j?["now"]?.GetValue<bool>() == true;
         }
         catch { return; }
-        if (dest == "" || (!now && DateTime.Now - lastSync < TimeSpan.FromMinutes(10))) return;
+        // A folder on this PC is copied by the service itself; the tray icon only does
+        // the folders on another PC or a NAS, which the service cannot reach.
+        if (!Backup.IsShare(dest) || (!now && DateTime.Now - lastSync < TimeSpan.FromMinutes(10))) return;
         lastSync = DateTime.Now;
         var r = await Task.Run(() => Backup.Sync(Backup.Dir(Program.DataFolder), dest) ?? (now ? Backup.Probe(dest) : null));
         if (r == null) return;

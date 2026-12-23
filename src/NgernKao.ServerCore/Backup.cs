@@ -31,6 +31,20 @@ public static partial class Backup
     // A folder on another PC or a NAS (\\server\share\…).
     public static bool IsShare(string folder) => folder.Trim().Trim('"').StartsWith(@"\\", StringComparison.Ordinal);
 
+    // A folder inside one Windows user's own folders (C:\Users\…, OneDrive, Desktop):
+    // other users of the PC cannot write there, and Windows Security may keep
+    // programs out of Desktop and Documents. Null when the folder is fine.
+    public static string? ProfileWarning(string folder)
+    {
+        var f = folder.Trim().Trim('"');
+        if (f == "" || IsShare(f)) return null;
+        if (!UsersRx().IsMatch(f) && f.IndexOf("OneDrive", StringComparison.OrdinalIgnoreCase) < 0) return null;
+        return "โฟลเดอร์นี้อยู่ในโฟลเดอร์ส่วนตัวของผู้ใช้ Windows (C:\\Users\\…) ผู้ใช้คนอื่นในเครื่องเขียนไม่ได้ และ Windows Security อาจกันโปรแกรมไม่ให้เขียนลง Desktop หรือ Documents" +
+            " — ควรใช้โฟลเดอร์อย่าง D:\\NgernKaoBackup แฟลชไดรฟ์ หรือ NAS (\\\\NAS\\…)";
+    }
+    [GeneratedRegex(@"^[A-Za-z]:\\Users\\", RegexOptions.IgnoreCase)]
+    private static partial Regex UsersRx();
+
     // Newest first.
     public static List<BackupFile> List(string dir)
     {

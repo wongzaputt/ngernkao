@@ -393,6 +393,7 @@ async function settings() {
       ${data.settings.backupFolder.indexOf("\\\\") === 0 ? (data.backup.tray ? " · ✓ ไอคอนในถาดเปิดอยู่" : " · <span class=\"bad\">⚠ ตอนนี้ไอคอนในถาดไม่ได้เปิดอยู่</span>") : ""}</p>
     <div class="row"><label style="width:200px">โฟลเดอร์สำรอง</label><input id="sb" style="flex:1" value="${esc(s.backupFolder)}" placeholder="เช่น E:\\สำรองเงินเข้า หรือ \\\\NAS\\backup\\ngernkao"><button id="sbs">บันทึกและทดสอบ</button></div>
     <div id="sbr" class="muted"></div>
+    ${data.backup.folderWarning ? `<div id="sbw" class="warn">⚠ ${esc(data.backup.folderWarning)}</div>` : `<div id="sbw"></div>`}
     <div class="row"><button id="bn">สำรองตอนนี้</button><span id="bnr"></span></div>
     <table><tr><th>ไฟล์สำรองในเครื่องนี้</th><th>เวลา</th><th class="r">ขนาด</th><th></th></tr>
       ${data.backup.files.map(f => `<tr><td>${esc(f.name)}</td><td style="white-space:nowrap">${when(f.time)}</td><td class="r" style="white-space:nowrap">${f.size < 1024 ? f.size + " ไบต์" : (f.size / 1024).toFixed(1) + " KB"}</td><td><a class="btn" href="/admin/api/backup/${encodeURIComponent(f.name)}">ดาวน์โหลด</a></td></tr>`).join("") || '<tr><td colspan="4" class="muted">ยังไม่มี (ทำเองวันละครั้ง ภายในครึ่งชั่วโมงหลังเปิดเครื่อง)</td></tr>'}</table>
@@ -427,6 +428,7 @@ async function settings() {
   $("#sbs").onclick = async () => {
     try {
       const r = await save(); $("#sbr").className = r.copy && !r.copy.ok ? (r.copy.pending ? "muted" : "bad") : "ok"; $("#sbr").textContent = r.copy ? copyText(r.copy) : "✓ บันทึกแล้ว (ไม่สำรองไปที่อื่น)";
+      $("#sbw").className = r.warning ? "warn" : ""; $("#sbw").textContent = r.warning ? "⚠ " + r.warning : "";
       if (r.copy && r.copy.pending) await follow($("#sbr"), "");
     }
     catch (e) { $("#sbr").className = "bad"; $("#sbr").textContent = e.message; }

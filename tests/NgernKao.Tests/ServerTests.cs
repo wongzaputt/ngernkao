@@ -221,6 +221,10 @@ static class ServerTests
         check(afterTray!["backup"]!["copy"]!["message"]!.GetValue<string>().Contains("ไอคอนในถาด") && afterTray["backup"]!["tray"]!.GetValue<bool>(), "server: the tray's copy shown on the admin page");
         check(Backup.Probe(dest).Ok && !Directory.GetFiles(dest, ".ngernkao-test").Any(), "server: write test leaves nothing");
         check(Backup.IsShare(@"\\NAS\backup") && !Backup.IsShare(@"E:\backup"), "server: share or not");
+        check(Backup.ProfileWarning(@"C:\Users\someone\OneDrive\Desktop\เงินเข้า") != null && Backup.ProfileWarning(@"c:\users\a\Documents") != null
+            && Backup.ProfileWarning(@"E:\OneDrive\backup") != null, "server: a folder in a user's own folders is warned about");
+        check(Backup.ProfileWarning(@"D:\NgernKaoBackup") == null && Backup.ProfileWarning(@"\\NAS\backup") == null && Backup.ProfileWarning("") == null,
+            "server: other folders are not");
         var sync = Backup.Sync(Backup.Dir(dir), dest);
         check(sync == null, "server: nothing to copy when the folder has every backup");
         try { Directory.Delete(dest, true); } catch { }
