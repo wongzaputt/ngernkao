@@ -2,7 +2,8 @@
 ; Built by .github/workflows/build.yml:
 ;   ISCC /DMyVersion=x.y.z /DNumVersion=x.y.z /DSrc=<folder with the three published exes> installer\NgernKao.iss
 ; The receiving accounts, the PIN lock, the logs and the server's data are in
-; %ProgramData% and stay when the program is uninstalled or installed again.
+; %ProgramData% and stay when the program is installed again. Uninstalling keeps
+; them too, unless the box "ลบข้อมูลทั้งหมดด้วย" is ticked on the uninstall form.
 
 #ifndef MyVersion
   #define MyVersion "0.0.0"
@@ -151,4 +152,114 @@ begin
     MsgBox('เลือก NgernKao (เครื่องเดียว) คู่กับ NgernKaoClient ในเครื่องเดียวกันไม่ได้ — เลือกอย่างใดอย่างหนึ่ง', mbError, MB_OK);
     Result := False;
   end;
+end;
+
+// ---- Uninstall: keep the data unless the owner ticks the box ----
+
+var
+  DeleteAllData: Boolean;
+
+// The data folders of the three programs, under %ProgramData% and each Windows user's %APPDATA%.
+procedure DeleteDataFolders(const Base: String);
+begin
+  DelTree(Base + '\NgernKao', True, True, True);
+  DelTree(Base + '\NgernKaoClient', True, True, True);
+  DelTree(Base + '\NgernKaoServer', True, True, True);
+end;
+
+procedure DeleteAllUserData;
+var
+  Users: String;
+  R: TFindRec;
+begin
+  DeleteDataFolders(ExpandConstant('{commonappdata}'));
+  Users := ExtractFileDir(GetEnv('PUBLIC'));
+  if Users = '' then Users := ExpandConstant('{sd}\Users');
+  if FindFirst(Users + '\*', R) then
+  try
+    repeat
+      if ((R.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (R.Name <> '.') and (R.Name <> '..') then
+        DeleteDataFolders(Users + '\' + R.Name + '\AppData\Roaming');
+    until not FindNext(R);
+  finally
+    FindClose(R);
+  end;
+end;
+
+// Shown before the uninstall starts. Cancel stops the uninstall. A silent uninstall keeps the data.
+function InitializeUninstall(): Boolean;
+var
+  Form: TSetupForm;
+  Info, Warn: TNewStaticText;
+  Box: TNewCheckBox;
+  Ok, Cancel: TNewButton;
+begin
+  Result := True;
+  DeleteAllData := False;
+  if UninstallSilent then Exit;
+
+  Form := CreateCustomForm(ScaleX(460), ScaleY(210), False, True);
+  try
+    Form.Caption := 'ถอนการติดตั้ง NgernKao (เงินเข้า)';
+
+    Info := TNewStaticText.Create(Form);
+    Info.Parent := Form;
+    Info.Left := ScaleX(16); Info.Top := ScaleY(16);
+    Info.Width := Form.ClientWidth - ScaleX(32);
+    Info.AutoSize := False; Info.WordWrap := True; Info.Height := ScaleY(48);
+    Info.Caption := 'จะเอาโปรแกรม บริการ NgernKaoServer และกฎ Firewall ออก' + #13#10 +
+      'บัญชีรับเงิน การล็อก PIN บันทึก QR และไฟล์สำรองในเครื่องจะยังอยู่ ติดตั้งใหม่แล้วใช้ต่อได้';
+
+    Box := TNewCheckBox.Create(Form);
+    Box.Parent := Form;
+    Box.Left := ScaleX(16); Box.Top := ScaleY(72);
+    Box.Width := Form.ClientWidth - ScaleX(32); Box.Height := ScaleY(20);
+    Box.Caption := 'ลบข้อมูลทั้งหมดด้วย';
+    Box.Checked := False;
+
+    Warn := TNewStaticText.Create(Form);
+    Warn.Parent := Form;
+    Warn.Left := ScaleX(34); Warn.Top := ScaleY(96);
+    Warn.Width := Form.ClientWidth - ScaleX(50);
+    Warn.AutoSize := False; Warn.WordWrap := True; Warn.Height := ScaleY(48);
+    Warn.Caption := 'ลบบัญชีรับเงิน บันทึก QR และไฟล์สำรองใน %ProgramData% กับการตั้งค่าของผู้ใช้ทุกคนในเครื่องนี้ กู้คืนไม่ได้ ' +
+      '(ไฟล์สำรองในโฟลเดอร์ที่ตั้งไว้เอง เช่น NAS ไม่ถูกลบ)';
+
+    Ok := TNewButton.Create(Form);
+    Ok.Parent := Form;
+    Ok.Width := ScaleX(110); Ok.Height := ScaleY(25);
+    Ok.Left := Form.ClientWidth - ScaleX(16) - ScaleX(110) - ScaleX(8) - ScaleX(90);
+    Ok.Top := Form.ClientHeight - ScaleY(16) - ScaleY(25);
+    Ok.Caption := 'ถอนการติดตั้ง';
+    Ok.ModalResult := mrOk;
+    Ok.Default := True;
+
+    Cancel := TNewButton.Create(Form);
+    Cancel.Parent := Form;
+    Cancel.Width := ScaleX(90); Cancel.Height := ScaleY(25);
+    Cancel.Left := Form.ClientWidth - ScaleX(16) - ScaleX(90);
+    Cancel.Top := Ok.Top;
+    Cancel.Caption := 'ยกเลิก';
+    Cancel.ModalResult := mrCancel;
+    Cancel.Cancel := True;
+
+    if Form.ShowModal() <> mrOk then
+    begin
+      Result := False;
+      Exit;
+    end;
+    DeleteAllData := Box.Checked;
+  finally
+    Form.Free();
+  end;
+
+  if DeleteAllData then
+    DeleteAllData := MsgBox('ยืนยันลบข้อมูลทั้งหมดของเงินเข้าในเครื่องนี้? กู้คืนไม่ได้', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+// After [UninstallRun] has stopped the service and every copy of the program.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and DeleteAllData then
+    DeleteAllUserData;
 end;
