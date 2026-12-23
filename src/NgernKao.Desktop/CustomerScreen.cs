@@ -9,18 +9,23 @@ namespace NgernKao;
 public static class CustomerScreen
 {
     // The screen for the customer, or null to show the QR on the cashier's
-    // screen only: turned off, no extra screen, or Duplicate mode.
-    public static Screen? Find(LocalSettings cfg)
+    // screen only: turned off, one screen, or Duplicate mode.
+    // The chosen screen may be Windows' main screen: some shops set the
+    // customer's screen as main by mistake (often with DisplayPort).
+    // Automatic, or the chosen one not plugged in: a screen Express is not on,
+    // so a swapped main screen still sends the QR to the customer.
+    public static Screen? Find(LocalSettings cfg, IntPtr express = default)
     {
         if (!cfg.CustomerScreen) return null;
-        var extra = Extra();
-        if (extra.Count == 0) return null;
-        // The chosen screen; if it is not plugged in, any other extra one.
-        return extra.Find(s => s.DeviceName == cfg.CustomerScreenId) ?? extra[0];
+        var all = All();
+        if (all.Count < 2) return null;
+        if (all.Find(s => s.DeviceName == cfg.CustomerScreenId) is { } chosen) return chosen;
+        var cashier = express != IntPtr.Zero ? Screen.FromHandle(express).DeviceName : null;
+        return all.Where(s => s.DeviceName != cashier).OrderBy(s => s.Primary).First();
     }
 
-    // Every screen except the main one.
-    public static List<Screen> Extra() => Screen.AllScreens.Where(s => !s.Primary).ToList();
+    // Every screen, the extra ones first.
+    public static List<Screen> All() => Screen.AllScreens.OrderBy(s => s.Primary).ToList();
 
     public static string Describe(Screen s) =>
         s.DeviceName.Replace(@"\\.\", "") + " · " + s.Bounds.Width + "×" + s.Bounds.Height + (s.Primary ? " (จอหลัก)" : "");

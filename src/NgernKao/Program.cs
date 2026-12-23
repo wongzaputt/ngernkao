@@ -156,8 +156,9 @@ sealed class TrayApp : ApplicationContext
             }
             var read = ExpressReader.Read();
             // Every window of this QR opens on Express's screen, never on the customer's.
-            var customer = CustomerScreen.Find(cfg);
+            var customer = CustomerScreen.Find(cfg, read.Window);
             Ui.Aim(read.Window, customer);
+            if (cfg.CustomerScreen) Log.Write(customer != null ? "customer screen " + CustomerScreen.Describe(customer) : "customer screen: Windows sees " + Screen.AllScreens.Length + " screen(s)");
             Log.Write("read Express " + T() + ": " + (read.Ok ? read.Kind + " " + read.DocNo + " " + Money.Baht(read.Amount) : "not read: " + read.Message + (read.Detail != "" ? " [" + read.Detail + "]" : "")));
             if (!read.Ok) { Ui.Message(read.Message); return; }
             if (read.Amount > PromptPay.MaxAmount) { Ui.Message("ยอด " + Money.Baht(read.Amount) + " บาท เกินกว่าที่ QR รองรับ — ไม่สร้าง QR"); return; }

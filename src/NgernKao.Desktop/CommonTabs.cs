@@ -61,16 +61,16 @@ public sealed class CommonTabs
         screens = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Bounds = new Rectangle(S(40), S(50), S(420), S(30)) };
         var identify = new Button { Text = "ทดสอบจอ", Bounds = new Rectangle(S(470), S(48), S(166), S(34)) };
         var screenHint = Hint("", S(88), S(44), S(40), S(596));
-        extra = CustomerScreen.Extra();
-        screens.Items.Add("อัตโนมัติ (จอเสริมจอใดก็ได้)");
+        extra = CustomerScreen.All();
+        screens.Items.Add("อัตโนมัติ (จอที่ไม่มี Express)");
         foreach (var sc in extra) screens.Items.Add(CustomerScreen.Describe(sc));
         if (cfg.CustomerScreenId != "" && !extra.Exists(sc => sc.DeviceName == cfg.CustomerScreenId))
             screens.Items.Add(cfg.CustomerScreenId.Replace(@"\\.\", "") + " (ตอนนี้ไม่ได้เสียบ)");
         int chosen = extra.FindIndex(sc => sc.DeviceName == cfg.CustomerScreenId);
         screens.SelectedIndex = cfg.CustomerScreenId == "" ? 0 : chosen >= 0 ? chosen + 1 : screens.Items.Count - 1;
-        screenHint.Text = extra.Count == 0
-            ? "ตอนนี้ไม่พบจอเสริม — QR แสดงที่จอหลัก (เสียบจอแล้วตั้ง Windows เป็น Extend: กด Win+P → Extend)"
-            : "พบจอเสริม " + extra.Count + " จอ · เมื่อไม่มีจอเสริม QR แสดงที่จอหลัก · เสียบ/ถอดจอระหว่างวันได้";
+        screenHint.Text = extra.Count < 2
+            ? "ตอนนี้ Windows เห็นจอเดียว — QR แสดงที่จอแคชเชียร์ (เสียบจอแล้วตั้ง Windows เป็น Extend: กด Win+P → Extend · จอ DisplayPort ที่ปิดหรือพักจอ Windows จะมองไม่เห็น)"
+            : "พบ " + extra.Count + " จอ · กดทดสอบจอเพื่อดูว่าจอไหนคือจอลูกค้า จอลูกค้าเป็นจอหลัก (จอหลัก) ก็เลือกได้ · เสียบ/ถอดจอระหว่างวันได้";
         pScreen.Controls.AddRange([cust, screens, identify, screenHint,
             Hint("จอเสริมแสดง QR เต็มจอ (และรายการสินค้าเมื่อตั้งโฟลเดอร์ข้อมูล Express) ไม่มีปุ่ม ไม่แย่งคีย์บอร์ดจากแคชเชียร์", S(140), S(44))]);
         void EnableScreens() => screens.Enabled = identify.Enabled = cust.Checked;
@@ -78,8 +78,9 @@ public sealed class CommonTabs
         EnableScreens();
         identify.Click += (_, _) =>
         {
-            var sc = screens.SelectedIndex >= 1 && screens.SelectedIndex <= extra.Count ? extra[screens.SelectedIndex - 1] : extra.FirstOrDefault();
-            if (sc == null) { screenHint.ForeColor = Red; screenHint.Text = "ไม่พบจอเสริม — ตรวจว่าเสียบจอแล้ว และตั้ง Windows เป็น Extend (Win+P)"; return; }
+            var sc = screens.SelectedIndex >= 1 && screens.SelectedIndex <= extra.Count ? extra[screens.SelectedIndex - 1]
+                : extra.Count >= 2 ? CustomerScreen.Find(new LocalSettings { CustomerScreen = true }, tabs.FindForm()?.Handle ?? IntPtr.Zero) : null;
+            if (sc == null) { screenHint.ForeColor = Red; screenHint.Text = "Windows เห็นจอเดียว — ตรวจว่าเสียบจอและเปิดจออยู่ และตั้ง Windows เป็น Extend (Win+P)"; return; }
             CustomerView.Identify(sc);
         };
 

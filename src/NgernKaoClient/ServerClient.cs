@@ -37,10 +37,17 @@ public sealed class ServerClient
 {
     static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     readonly HttpClient http;
+    readonly int wait;
 
-    public ServerClient(string url, string key = "")
+    // A QR waits 8 seconds at most, so the cashier is not kept waiting.
+    // Pairing and the connection test wait longer: the owner's PC may be
+    // slow to answer the first time (waking up, starting the service).
+    public const int PairSeconds = 30;
+
+    public ServerClient(string url, string key = "", int seconds = 8)
     {
-        http = new HttpClient { BaseAddress = new Uri(url.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(8) };
+        wait = seconds;
+        http = new HttpClient { BaseAddress = new Uri(url.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(seconds) };
         if (key != "") http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
         http.DefaultRequestHeaders.Add("X-NgernKao-Version", AppInfo.Version);
     }
@@ -59,7 +66,8 @@ public sealed class ServerClient
     {
         HttpResponseMessage r;
         try { r = await call(); }
-        catch (TaskCanceledException) { throw new ServerException("เครื่องเจ้าของไม่ตอบ (เกิน 8 วินาที) — ตรวจว่าเครื่องเจ้าของเปิดอยู่และโปรแกรม NgernKaoServer ทำงานอยู่"); }
+        catch (TaskCanceledException) { throw new ServerException("เครื่องเจ้าของไม่ตอบ (เกิน " + wait + " วินาที) — ตรวจว่าเครื่องเจ้าของเปิดอยู่ โปรแกรม NgernKaoServer ทำงานอยู่ และที่อยู่ (IP) ถูกต้อง" +
+            (wait >= PairSeconds ? " · ถ้ายังไม่ได้ ที่เครื่องเจ้าของคลิกขวาไอคอนในถาด → อนุญาตใน Windows Firewall" : "")); }
         catch (HttpRequestException e) { throw new ServerException("ติดต่อเครื่องเจ้าของไม่ได้ — ตรวจว่าเครื่องเจ้าของเปิดอยู่ โปรแกรม NgernKaoServer ทำงานอยู่ และอยู่ในเครือข่ายเดียวกัน (" + e.Message + ")"); }
         using (r)
         {

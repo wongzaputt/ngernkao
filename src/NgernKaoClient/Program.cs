@@ -94,8 +94,9 @@ sealed class TrayApp : ApplicationContext
                 return;
             }
             var read = ExpressReader.Read();
-            var customer = CustomerScreen.Find(cfg);
+            var customer = CustomerScreen.Find(cfg, read.Window);
             Ui.Aim(read.Window, customer);
+            if (cfg.CustomerScreen) Log.Write(customer != null ? "customer screen " + CustomerScreen.Describe(customer) : "customer screen: Windows sees " + Screen.AllScreens.Length + " screen(s)");
             Log.Write("read Express " + T() + ": " + (read.Ok ? read.Kind + " " + read.DocNo + " " + Money.Baht(read.Amount) : "not read: " + read.Message + (read.Detail != "" ? " [" + read.Detail + "]" : "")));
             if (!read.Ok) { Ui.Message(read.Message); return; }
 
@@ -234,9 +235,10 @@ sealed class SettingsForm : Form
             var u = ServerClient.Normalize(url.Text);
             if (u == "") { ShowState("ใส่ที่อยู่เครื่องเจ้าของ", false); return; }
             pair.Enabled = false;
+            ShowState("กำลังจับคู่... (รอเครื่องเจ้าของได้ถึง " + ServerClient.PairSeconds + " วินาที)", true);
             try
             {
-                var r = await new ServerClient(u).Pair(code.Text, name.Text);
+                var r = await new ServerClient(u, "", ServerClient.PairSeconds).Pair(code.Text, name.Text);
                 pendingKey = r.Key;
                 pendingUrl = u;
                 url.Text = u;
@@ -252,9 +254,10 @@ sealed class SettingsForm : Form
             var u = pendingUrl != "" ? pendingUrl : ServerClient.Normalize(url.Text);
             if (k == "") { ShowState("ยังไม่ได้จับคู่", false); return; }
             test.Enabled = false;
+            ShowState("กำลังทดสอบ... (รอเครื่องเจ้าของได้ถึง " + ServerClient.PairSeconds + " วินาที)", true);
             try
             {
-                var i = await new ServerClient(u, k).Info();
+                var i = await new ServerClient(u, k, ServerClient.PairSeconds).Info();
                 ShowState("✓ เชื่อมต่อได้ — เครื่อง \"" + i.Device + "\"" + (i.TabletOnly ? " · สแกนจากแท็บเล็ตเท่านั้น" : "") + " · แท็บเล็ตต่ออยู่ " + i.Tablets + " เครื่อง\nบัญชีที่ใช้ได้: " +
                           (i.Accounts.Count == 0 ? "(ยังไม่มี)" : string.Join(", ", i.Accounts.Select(a => a.Name + " " + a.Mask))), true);
             }
